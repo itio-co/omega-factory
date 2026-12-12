@@ -8,6 +8,9 @@
  *  - air:  great-circle arcs at altitude between real airports
  * Coordinates are public geographic facts (ports, airports, rail hubs); the lane graph is hand-made for this demo.
  */
+import { DEFAULT_MODEL } from './model/default';
+import type { WorldT } from './model/schema';
+
 export type LL = [number, number]; // lon, lat in degrees
 export type Mode = 'road' | 'sea' | 'rail' | 'air';
 export const MODES: Mode[] = ['road', 'sea', 'rail', 'air'];
@@ -75,16 +78,8 @@ export const lengthKm = (pts: LL[]) => {
 // ---------------------------------------------------------------- places and hubs
 export type Place = { name: string; lon: number; lat: number };
 /** The demo's factories, suppliers and markets (the world graph's nodes). */
-export const PLACES: Record<string, Place> = {
-  f1: { name: 'First Light', lon: 100.5, lat: 13.75 }, // Bangkok
-  f2: { name: 'Gearworks', lon: 135.5, lat: 34.7 }, // Osaka
-  s1: { name: 'Pilbara ore', lon: 119.75, lat: -23.35 }, // Newman, Western Australia
-  s2: { name: 'Sishen ore', lon: 23.0, lat: -27.75 }, // Sishen, South Africa
-  c1: { name: 'Frame buyer', lon: 4.48, lat: 51.92 }, // Rotterdam
-  c2: { name: 'Gear buyer', lon: -118.2, lat: 34.0 }, // Los Angeles
-  c3: { name: 'Duisburg buyer', lon: 6.76, lat: 51.43 },
-  c4: { name: 'Harbour buyer', lon: -74.1, lat: 40.8 }, // New York harbour (Meadowlands)
-};
+/** The world's sites (from the YAML model). */
+export let PLACES: Record<string, Place> = {};
 
 export type HubType = 'port' | 'airport' | 'rail' | 'city';
 export type Hub = {
@@ -103,35 +98,7 @@ const H = (
   lat: number,
   harbourKm?: number,
 ): Hub => ({ id, name, type, lon, lat, harbourKm });
-export const HUBS: Hub[] = [
-  // ports (harbourKm: radius where fjord, bay and river approaches are finer than the map data)
-  H('port_hedland', 'Port Hedland', 'port', 118.58, -20.31, 60),
-  H('saldanha', 'Saldanha Bay', 'port', 17.95, -33.02, 80),
-  H('laem_chabang', 'Laem Chabang', 'port', 100.88, 13.08, 70),
-  H('osaka_port', 'Osaka', 'port', 135.41, 34.61, 170),
-  H('rotterdam', 'Rotterdam', 'port', 4.02, 51.96, 60),
-  H('newark', 'Port Newark', 'port', -74.15, 40.68, 110),
-  // airports
-  H('kix', 'Kansai Airport', 'airport', 135.24, 34.43),
-  H('lax', 'Los Angeles Airport', 'airport', -118.41, 33.94),
-  // rail hubs
-  H('newman', 'Newman', 'rail', 119.75, -23.35),
-  H('sishen', 'Sishen', 'rail', 23.0, -27.75),
-  H('bangkok', 'Bangkok', 'rail', 100.52, 13.74),
-  H('nong_khai', 'Nong Khai', 'rail', 102.74, 17.88),
-  H('vientiane', 'Vientiane', 'rail', 102.63, 17.93),
-  H('luang_prabang', 'Luang Prabang', 'rail', 102.14, 19.89),
-  H('boten', 'Boten', 'rail', 101.68, 21.17),
-  H('kunming', 'Kunming', 'rail', 102.72, 25.04),
-  H('chengdu', 'Chengdu', 'rail', 104.07, 30.67),
-  H('xian', "Xi'an", 'rail', 108.94, 34.27),
-  H('lanzhou', 'Lanzhou', 'rail', 103.83, 36.06),
-  H('urumqi', 'Urumqi', 'rail', 87.6, 43.83),
-  H('dostyk', 'Dostyk', 'rail', 82.57, 45.18),
-  H('astana', 'Astana', 'rail', 71.43, 51.13),
-  H('moscow', 'Moscow', 'rail', 37.62, 55.75),
-  H('brest', 'Brest', 'rail', 23.66, 52.1),
-];
+export let HUBS: Hub[] = [];
 export const hubById = (id: string): { name: string; lon: number; lat: number } =>
   PLACES[id] ?? HUBS.find((h) => h.id === id)!;
 const at = (id: string): LL => {
@@ -466,8 +433,6 @@ for (const ch of CHAINS)
       narrow: NARROW.has(a + '|' + b) || NARROW.has(b + '|' + a),
     });
   }
-for (const [port, wp] of Object.entries(ACCESS))
-  LANES.push({ a: port, b: wp, km: gcKm(at(port), wpLL(wp)), narrow: false });
 /** Lane edges that may cross the simplified land polygons (canals and straits narrower than the map data). */
 export const narrowLanes = () => LANES.filter((l) => l.narrow);
 export const laneEdgeKey = (l: LaneEdge) => l.a + '|' + l.b;
@@ -537,162 +502,8 @@ export type EdgeRoute = {
   via: string[];
   km: number;
 };
-type Step = { mode: Mode; to: string; via?: LL[]; avoid?: string[] };
-const PLAN: Record<string, { start: string; steps: Step[] }> = {
-  // Pilbara ore: Newman -> Port Hedland by rail, sea to Laem Chabang, truck to Bangkok.
-  's1-f1': {
-    start: 's1',
-    steps: [
-      {
-        mode: 'rail',
-        to: 'port_hedland',
-        via: [
-          [119.3, -22.0],
-          [118.9, -21.0],
-        ],
-      },
-      { mode: 'sea', to: 'laem_chabang' },
-      { mode: 'road', to: 'f1', via: [[100.98, 13.36]] },
-    ],
-  },
-  // Sishen ore: Sishen-Saldanha rail line, round the Cape and through Malacca, truck to Bangkok.
-  's2-f1': {
-    start: 's2',
-    steps: [
-      {
-        mode: 'rail',
-        to: 'saldanha',
-        via: [
-          [23.07, -28.33],
-          [21.15, -29.35],
-          [19.44, -30.95],
-        ],
-      },
-      { mode: 'sea', to: 'laem_chabang' },
-      { mode: 'road', to: 'f1', via: [[100.98, 13.36]] },
-    ],
-  },
-  // Frames to Rotterdam: Laem Chabang, Malacca, Bab-el-Mandeb, Suez, Gibraltar, the Channel.
-  'f1-c1': {
-    start: 'f1',
-    steps: [
-      { mode: 'road', to: 'laem_chabang', via: [[100.98, 13.36]] },
-      { mode: 'sea', to: 'rotterdam' },
-      { mode: 'road', to: 'c1' },
-    ],
-  },
-  // Transport link Bangkok -> Osaka by sea.
-  'f1-f2': {
-    start: 'f1',
-    steps: [
-      { mode: 'road', to: 'laem_chabang', via: [[100.98, 13.36]] },
-      { mode: 'sea', to: 'osaka_port' },
-      { mode: 'road', to: 'f2' },
-    ],
-  },
-  // Gears to Los Angeles by air from Kansai.
-  'f2-c2': {
-    start: 'f2',
-    steps: [
-      { mode: 'road', to: 'kix' },
-      { mode: 'air', to: 'lax' },
-      { mode: 'road', to: 'c2' },
-    ],
-  },
-  // Frames to Duisburg by rail: Thai/Lao rail, China-Laos railway, China-Europe corridor via Kazakhstan, Russia, Belarus, Poland.
-  'f1-c3': {
-    start: 'f1',
-    steps: [
-      {
-        mode: 'rail',
-        to: 'nong_khai',
-        via: [
-          [100.9, 14.35],
-          [102.1, 14.97],
-          [102.8, 16.4],
-        ],
-      },
-      { mode: 'rail', to: 'vientiane' },
-      { mode: 'rail', to: 'luang_prabang', via: [[102.45, 18.9]] },
-      { mode: 'rail', to: 'boten', via: [[101.98, 20.69]] },
-      {
-        mode: 'rail',
-        to: 'kunming',
-        via: [
-          [100.97, 22.78],
-          [102.55, 24.35],
-        ],
-      },
-      {
-        mode: 'rail',
-        to: 'chengdu',
-        via: [
-          [103.7, 27.3],
-          [104.64, 28.77],
-        ],
-      },
-      { mode: 'rail', to: 'xian', via: [[107.2, 34.36]] },
-      { mode: 'rail', to: 'lanzhou' },
-      {
-        mode: 'rail',
-        to: 'urumqi',
-        via: [
-          [102.64, 37.93],
-          [100.45, 38.93],
-          [98.5, 39.73],
-          [93.5, 42.8],
-        ],
-      },
-      { mode: 'rail', to: 'dostyk' },
-      {
-        mode: 'rail',
-        to: 'astana',
-        via: [
-          [79.0, 46.98],
-          [73.1, 49.8],
-        ],
-      },
-      {
-        mode: 'rail',
-        to: 'moscow',
-        via: [
-          [63.6, 53.2],
-          [61.4, 55.2],
-          [56.0, 54.7],
-          [50.1, 53.2],
-          [39.7, 54.6],
-        ],
-      },
-      {
-        mode: 'rail',
-        to: 'brest',
-        via: [
-          [32.05, 54.78],
-          [27.56, 53.9],
-        ],
-      },
-      {
-        mode: 'rail',
-        to: 'c3',
-        via: [
-          [21.0, 52.2],
-          [16.9, 52.4],
-          [13.4, 52.5],
-          [9.7, 52.37],
-        ],
-      },
-    ],
-  },
-  // Gears to New York by sea through the Panama Canal.
-  'f2-c4': {
-    start: 'f2',
-    steps: [
-      { mode: 'road', to: 'osaka_port' },
-      { mode: 'sea', to: 'newark' },
-      { mode: 'road', to: 'c4' },
-    ],
-  },
-};
+export type Step = { mode: Mode; to: string; via?: LL[]; avoid?: string[] };
+export let PLAN: Record<string, { start: string; steps: Step[] }> = {};
 
 const AIR_STEP_DEG = 1;
 /** Air arcs: great circle in lon/lat; the renderer lifts them to altitude. */
@@ -749,9 +560,34 @@ function buildRoute(id: string): EdgeRoute {
     km: legs.reduce((s, l) => s + l.km, 0),
   };
 }
-export const EDGE_ROUTES: Record<string, EdgeRoute> = Object.fromEntries(
-  Object.keys(PLAN).map((id) => [id, buildRoute(id)]),
-);
+export let EDGE_ROUTES: Record<string, EdgeRoute> = {};
+/** Load sites, hubs and routes from the world section of the model and rebuild every route. */
+export function setWorldRoutes(w: WorldT) {
+  PLACES = Object.fromEntries(w.sites.map((s) => [s.id, { name: s.name, lon: s.lon, lat: s.lat }]));
+  HUBS = w.hubs.map((h) => ({ ...h }));
+  PLAN = Object.fromEntries(
+    w.routes.map((r) => [
+      r.id,
+      {
+        start: r.from,
+        steps: r.legs.map((l) => ({
+          // pipelines run overland like a road on the map (drawn the same until slice 5 styles them)
+          mode: l.mode === 'pipeline' ? ('road' as const) : l.mode,
+          to: l.to,
+          via: l.via as LL[] | undefined,
+          avoid: l.avoid,
+        })),
+      },
+    ]),
+  );
+  // the lane graph's port access edges are rebuilt for the current hubs
+  for (let i = LANES.length - 1; i >= 0; i--) if (!WP[LANES[i].a]) LANES.splice(i, 1);
+  for (const [port, wp] of Object.entries(ACCESS))
+    if (HUBS.some((h) => h.id === port))
+      LANES.push({ a: port, b: wp, km: gcKm(at(port), wpLL(wp)), narrow: false });
+  EDGE_ROUTES = Object.fromEntries(Object.keys(PLAN).map((id) => [id, buildRoute(id)]));
+}
+setWorldRoutes(DEFAULT_MODEL.world);
 export const routeFor = (from: string, to: string) => EDGE_ROUTES[from + '-' + to];
 /** Hubs worth marking on the globe (ports, airports, rail stations; not the factories themselves). */
 export const usedHubs = () => {

@@ -147,6 +147,38 @@ describe('globe smoke test', () => {
     expect(g.b).toBe(1);
     expect(g.globeGroup.visible).toBe(false);
     expect(g.routes.group.visible).toBe(false);
+    // discrete zoom: starts at continents; a cluster per multi-site continent, member edges folded into aggregates
+    expect(g.logExpanded).toEqual([]);
+    expect(g.clusters.size).toBeGreaterThan(0);
+    expect(g.aggGroup.children.length).toBeGreaterThan(0);
+    const asia = [...g.clusters.keys()].find((k: string) => k === 'cont:Asia');
+    expect(asia).toBeTruthy();
+    expect(g.edges.find((e: any) => e.def.from === 'f1' && e.def.to === 'f2').mesh.visible).toBe(
+      false,
+    );
+    // tap-to-expand one level, then the breadcrumb steps back
+    g.expandCluster('cont:Asia');
+    await step(60);
+    expect(g.logExpanded).toEqual(['cont:Asia']);
+    expect(g.clusters.has('cont:Asia')).toBe(false);
+    expect(g.logCrumbSig).toBe('cont:Asia');
+    g.collapseTo(0);
+    await step(60);
+    expect(g.clusters.has('cont:Asia')).toBe(true);
+    // expanding everything shows every site and every flow
+    const all = new Set<string>();
+    for (const n of g.nodes)
+      for (const k of [
+        'cont:' + n.def.place.continent,
+        'country:' + n.def.place.cc,
+        'region:' + n.def.place.cc + ':' + n.def.place.region,
+        'city:' + n.def.place.city,
+      ])
+        all.add(k);
+    g.logExpanded = [...all];
+    g.relayoutLogical(false);
+    await step(5);
+    expect(g.clusters.size).toBe(0);
     expect(g.edges.every((e: any) => e.mesh.visible)).toBe(true);
     const pos = g.nodes.map((n: any) => n.root.position.toArray());
     expect(pos.flat().every((v: number) => Number.isFinite(v))).toBe(true);
@@ -203,11 +235,17 @@ describe('globe smoke test', () => {
     g.crumbSig = '';
     g.refreshLevel();
     expect(synced.at(-1)![0]).toBe('city:Bangkok');
+    // continuous zoom in the physical view: no snap back to a level after a pinch
+    const before = g.tDist;
     g.zoomBy(1.5, true);
-    expect(g.snapT).toBeGreaterThan(0);
     await step(40);
     expect(g.snapT).toBeLessThanOrEqual(0);
-    expect(Math.abs(g.tDist - g.levelDist(5))).toBeLessThan(1e-6);
+    expect(g.tDist - 10).toBeCloseTo((before - 10) * 1.5, 3);
+    // hysteresis: right at a band edge the level holds
+    g.level = 5;
+    g.cam.dist = g.tDist = g.levelDist(5);
+    g.refreshLevel();
+    expect(g.level).toBe(5);
     // the site block replaces the node model when close
     g.cam.dist = g.tDist = g.levelDist(6);
     g.updateNodes();

@@ -10,7 +10,9 @@
   <body>
     <div id="stage" aria-label="Omega Factory · 3D board demo 3D scene"></div>
     <script type="module">
-      import { startBoard } from './board.ts';
+      import { bootModel } from './model/boot.ts';
+      await bootModel();
+      const { startBoard } = await import('./board.ts');
       startBoard(document.getElementById('stage'));
     </script>
   </body>

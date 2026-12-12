@@ -15,6 +15,8 @@ import {
   type SheetAction,
 } from './core';
 import { RouteLayer } from './routeLayer';
+import { quotient, type Arrow, type Obj } from './model/category';
+import { ACTIVE } from './model/active';
 import { SITE_UNITS, buildSite } from './siteLayer';
 import {
   LEVELS,
@@ -225,6 +227,24 @@ class Globe implements HudHost {
   private crumbSig = '';
   private crumbs: Crumb[] = [];
   private snapT = 0;
+  /** Logical view: discrete zoom. Expanded cluster ids, outermost first; everything else is collapsed. */
+  logExpanded: string[] = [];
+  get model() {
+    return ACTIVE;
+  }
+  private clusters = new Map<
+    string,
+    {
+      mesh: THREE.Object3D;
+      label: HTMLElement;
+      members: string[];
+      name: string;
+      pos: THREE.Vector3;
+    }
+  >();
+  private aggGroup = new THREE.Group();
+  private logTw: { t: number; from: Map<string, THREE.Vector3> } | null = null;
+  private logCrumbSig = '';
   private nPtr = 0;
   /** Tree View sync: candidate row ids, deepest first. */
   onSync: (ids: string[]) => void = () => {};
@@ -656,7 +676,7 @@ class Globe implements HudHost {
     this.buildBadges();
     this.routes = new RouteLayer(this.palette, R);
     this.net.add(this.routes.group);
-    this.logPos = logicalLayout(NODES, EDGES, this.portrait);
+    this.logPos = this.logLayout(this.portrait);
     this.updateNodes();
     this.rebuildEdges(true);
     this.syncRoutes();
@@ -666,10 +686,14 @@ class Globe implements HudHost {
     const flow = this.b > 0.15;
     this.routes.group.visible = this.b < 0.999;
     this.routes.group.scale.setScalar(Math.max(0.001, 1 - this.b));
+    const lg = this.mode === 'logical';
     for (const e of this.edges) {
-      e.mesh.visible = flow;
-      for (const p of e.packets) p.visible = flow;
+      const v = flow && !(lg && (this.clustered(e.def.from) || this.clustered(e.def.to)));
+      e.mesh.visible = v;
+      for (const p of e.packets) p.visible = v;
     }
+    if (!this.aggGroup.parent) this.net.add(this.aggGroup);
+    this.aggGroup.visible = lg && this.b > 0.5 && !this.logTw;
   }
   private zoomK() {
     return clamp01((this.cam.dist / R - 1 - 0.05) / 1.2);
@@ -681,7 +705,15 @@ class Globe implements HudHost {
     return THREE.MathUtils.lerp(phys, 1.9, this.b);
   }
   private posOf(n: NodeObj, out = new THREE.Vector3()) {
-    return out.copy(n.phys).lerp(this.logPos.get(n.def.id)!, this.b);
+    const lp = this.logPos.get(n.def.id)!;
+    const tw = this.logTw;
+    const l = tw
+      ? tw.from
+          .get(n.def.id)!
+          .clone()
+          .lerp(lp, easeInOutCubic(clamp01(tw.t)))
+      : lp;
+    return out.copy(n.phys).lerp(l, this.b);
   }
   private updateNodes() {
     const s0 = this.nodeScale();
@@ -690,10 +722,18 @@ class Globe implements HudHost {
       const k = clamp01(n.pop);
       this.posOf(n, n.root.position);
       n.root.quaternion.copy(n.normalQ).slerp(idq, this.b);
-      n.root.scale.setScalar(Math.max(0.001, easeOutBack(k) * s0));
+      const hide =
+        this.mode === 'logical' && this.clustered(n.def.id) ? this.b * tw1(this.logTw) : 0;
+      n.root.scale.setScalar(Math.max(0.001, easeOutBack(k) * s0 * (1 - hide)));
       n.root.visible = k > 0 && (this.b > 0.5 || this.cam.dist - R > 0.45);
     }
     this.updateSites();
+    const kc = this.mode === 'logical' ? this.b * tw1(this.logTw) : 0;
+    for (const c of this.clusters.values()) {
+      c.mesh.position.copy(c.pos);
+      c.mesh.scale.setScalar(Math.max(0.001, kc * 1.2));
+      c.mesh.visible = kc > 0.01;
+    }
   }
   /** The 3D site block replaces the node model when the camera is close. */
   private updateSites() {
@@ -754,6 +794,175 @@ class Globe implements HudHost {
         );
       });
     }
+  }
+
+  // ---------- logical view: discrete levels (quotient by the Space hierarchy) ----------
+  /** The unit a site shows as: its group at the first collapsed tier, or the site itself. */
+  unitOf(id: string) {
+    const n = this.nodeById(id);
+    const path = [
+      'world',
+      'cont:' + n.def.place.continent,
+      'country:' + n.def.place.cc,
+      'region:' + n.def.place.cc + ':' + n.def.place.region,
+      'city:' + n.def.place.city,
+      'site:' + id,
+    ];
+    let i = 1;
+    while (i < path.length - 1 && this.logExpanded.includes(path[i])) i++;
+    const gid = path[i];
+    const members = NODES.filter((x) => {
+      const p = [
+        'world',
+        'cont:' + x.place.continent,
+        'country:' + x.place.cc,
+        'region:' + x.place.cc + ':' + x.place.region,
+        'city:' + x.place.city,
+      ];
+      return p.includes(gid);
+    });
+    return members.length > 1 ? gid : 'site:' + id;
+  }
+  private groupName(gid: string) {
+    const [k, ...rest] = gid.split(':');
+    if (k === 'country') return NODES.find((n) => n.place.cc === rest[0])?.place.country ?? rest[0];
+    if (k === 'region') return rest.slice(1).join(':');
+    return rest.join(':');
+  }
+  /** Logical positions: the quotient graph laid out by flow depth; members of a cluster sit at the cluster. */
+  private logLayout(portrait: boolean) {
+    const C = this.model.C;
+    const pf = (o: { path: string[]; id: string }) => {
+      const site = o.path.find((p) => p.startsWith('site:'));
+      return site && NODES.some((n) => 'site:' + n.id === site) ? this.unitOf(site.slice(5)) : o.id;
+    };
+    const q = quotient(
+      C,
+      pf as (o: Obj) => string,
+      (m) => m.layer === 'flow' && m.root === 'matter',
+    );
+    const units = [...new Set(NODES.map((n) => this.unitOf(n.id)))].map((id) => ({ id }));
+    const uedges = q.arrows.filter(
+      (a) => units.some((u) => u.id === a.from) && units.some((u) => u.id === a.to),
+    );
+    const lay = logicalLayout(units, uedges, portrait);
+    this.lastArrows = uedges;
+    const out = new Map<string, THREE.Vector3>();
+    for (const n of NODES) out.set(n.id, lay.get(this.unitOf(n.id))!.clone());
+    // cluster objects
+    const want = new Set(units.map((u) => u.id).filter((u) => !u.startsWith('site:')));
+    for (const [gid, c] of this.clusters)
+      if (!want.has(gid)) {
+        this.net.remove(c.mesh);
+        c.label.remove();
+        this.clusters.delete(gid);
+        this.clusterPick = this.clusterPick.filter((p) => p !== c.mesh);
+      }
+    for (const gid of want) {
+      const members = NODES.filter((n) => this.unitOf(n.id) === gid).map((n) => n.id);
+      let c = this.clusters.get(gid);
+      if (!c) {
+        const mesh = new THREE.Group();
+        mesh.add(part(G.rbox(2.4, 1.1, 2.4, 0.3), this.palette.mat('a1'), 0, 0.55, 0));
+        mesh.add(part(G.rbox(1.6, 0.5, 1.6, 0.2), this.palette.mat('light'), 0, 1.3, 0));
+        mesh.userData.pick = { kind: 'cluster', id: gid };
+        mesh.scale.setScalar(0.001);
+        this.net.add(mesh);
+        this.clusterPick.push(mesh);
+        const label = document.createElement('button');
+        label.className = 'tag';
+        label.innerHTML = '<i></i><span></span>';
+        label.addEventListener('click', () => this.expandCluster(gid));
+        this.labelLayer.appendChild(label);
+        c = { mesh, label, members, name: this.groupName(gid), pos: new THREE.Vector3() };
+        this.clusters.set(gid, c);
+      }
+      c.members = members;
+      c.label.querySelector('span')!.textContent = c.name + ' · ' + members.length;
+      c.pos.copy(lay.get(gid)!);
+    }
+    return out;
+  }
+  private lastArrows: Arrow[] = [];
+  private clusterPick: THREE.Object3D[] = [];
+  /** Rebuild aggregated edges between units that are not both single sites. */
+  private rebuildAgg() {
+    for (const o of [...this.aggGroup.children]) {
+      this.aggGroup.remove(o);
+      (o as THREE.Mesh).geometry?.dispose();
+    }
+    for (const a of this.lastArrows) {
+      if (a.from.startsWith('site:') && a.to.startsWith('site:')) continue;
+      const p0 = this.unitPos(a.from),
+        p1 = this.unitPos(a.to);
+      if (!p0 || !p1) continue;
+      const mid = p0.clone().add(p1).multiplyScalar(0.5);
+      mid.z += 0.6;
+      const curve = new THREE.QuadraticBezierCurve3(p0, mid, p1);
+      const cargo = this.model.C.mors.find((m) => m.id === a.mors[0])?.cargo ?? 'ore';
+      const role = this.model.cargo.find((c) => c.id === cargo)?.color ?? 'ore';
+      const mesh = new THREE.Mesh(
+        new THREE.TubeGeometry(curve, 24, 0.1 + 0.018 * a.rate, 6, false),
+        this.palette.mat(role, { rough: 0.5 }),
+      );
+      mesh.userData.arrow = a;
+      this.aggGroup.add(mesh);
+    }
+  }
+  private unitPos(u: string) {
+    if (u.startsWith('site:')) return this.logPos.get(u.slice(5))?.clone();
+    return this.clusters.get(u)?.pos.clone();
+  }
+  /** Re-run the quotient for the current expansion and tween everything to its new place. */
+  relayoutLogical(animate = true) {
+    const from = new Map<string, THREE.Vector3>();
+    for (const n of this.nodes)
+      from.set(n.def.id, this.logPos.get(n.def.id)?.clone() ?? new THREE.Vector3());
+    this.logPos = this.logLayout(this.portrait);
+    this.rebuildAgg();
+    this.logTw = animate && !this.quality.reducedMotion ? { t: 0, from } : null;
+    this.updateNodes();
+    this.rebuildEdges(true);
+    this.syncRoutes();
+    this.logCrumbSig = '';
+    if (this.mode === 'logical') this.logicalCrumbs();
+    this.invalidate();
+  }
+  expandCluster(gid: string) {
+    if (this.logExpanded.includes(gid)) return;
+    this.logExpanded.push(gid);
+    this.relayoutLogical();
+  }
+  /** Breadcrumb: keep the first n expansions. */
+  collapseTo(n: number) {
+    this.logExpanded = this.logExpanded.slice(0, n);
+    this.relayoutLogical();
+  }
+  private logicalCrumbs() {
+    const sig = this.logExpanded.join('>');
+    if (sig === this.logCrumbSig) return;
+    this.logCrumbSig = sig;
+    this.crumbEl.hidden = false;
+    this.crumbEl.innerHTML = '';
+    const items = [
+      { name: '', n: 0 },
+      ...this.logExpanded.map((g2, i) => ({ name: this.groupName(g2), n: i + 1 })),
+    ];
+    items.forEach((it, i) => {
+      const b = document.createElement('button');
+      b.className = i === items.length - 1 ? 'on' : '';
+      if (i === 0) {
+        b.innerHTML = ICONS.network;
+        b.setAttribute('aria-label', 'All');
+      } else b.textContent = it.name;
+      b.addEventListener('click', () => this.collapseTo(it.n));
+      this.crumbEl.appendChild(b);
+    });
+    this.onSync([...this.logExpanded].reverse().concat('world'));
+  }
+  /** Members of a cluster are drawn as the cluster in the logical view. */
+  private clustered(id: string) {
+    return !this.unitOf(id).startsWith('site:');
   }
 
   // ---------- zoom levels ----------
@@ -823,12 +1032,17 @@ class Globe implements HudHost {
   }
   private refreshLevel() {
     const physical = this.mode === 'physical' && this.b < 0.5;
-    const L: LevelId = physical ? levelAt(altOf(this.cam.dist, R)) : 1;
+    const alt = altOf(this.cam.dist, R);
+    let L: LevelId = physical ? levelAt(alt) : 1;
+    // hysteresis: only change level once clearly inside the new band (no jitter at a boundary)
+    if (physical && L !== this.level && (levelAt(alt * 1.06) !== L || levelAt(alt / 1.06) !== L))
+      L = this.level;
     if (L !== this.level) {
       this.level = L;
       this.routes.setDetail(L >= 3);
     }
-    this.updateCrumbs(physical);
+    if (this.mode === 'logical') this.logicalCrumbs();
+    else this.updateCrumbs(physical);
   }
   /** World > Continent > Country > Region > City > Site, as far as the camera centre resolves. */
   private updateCrumbs(physical: boolean) {
@@ -1017,7 +1231,7 @@ class Globe implements HudHost {
       : { min: 14, max: this.logicalFit() * 1.5 };
   }
   private logicalFit() {
-    const lay = logicalLayout(NODES, EDGES, this.portrait);
+    const lay = this.logLayout(this.portrait);
     let hx = 4,
       hy = 4;
     for (const v of lay.values()) {
@@ -1090,7 +1304,8 @@ class Globe implements HudHost {
     if (next === 'logical') {
       this.saved = { ...this.cam };
       this.mode = 'logical';
-      this.logPos = logicalLayout(NODES, EDGES, this.portrait);
+      this.logPos = this.logLayout(this.portrait);
+      this.rebuildAgg();
       this.flyTo({ lon: 0, lat: 0, dist: this.logicalFit() }, 0.6, 1);
     } else {
       this.mode = 'physical';
@@ -1109,6 +1324,14 @@ class Globe implements HudHost {
 
   private update(dt: number) {
     let moving = false;
+    if (this.logTw) {
+      this.logTw.t += dt / 0.55;
+      if (this.logTw.t >= 1) this.logTw = null;
+      this.updateNodes();
+      this.rebuildEdges(true);
+      this.syncRoutes();
+      moving = true;
+    }
     if (this.tw) {
       const tw = this.tw;
       tw.t = Math.min(1, tw.t + dt / tw.dur);
@@ -1236,7 +1459,6 @@ class Globe implements HudHost {
     const alt = this.tDist - base;
     const next = Math.max(min, Math.min(max, base + alt * factor));
     this.tDist = next;
-    this.snapT = 0.28;
     if (instant) this.cam.dist = next;
     this.camDirty = true;
     this.lodWanted = true;
@@ -1259,13 +1481,15 @@ class Globe implements HudHost {
       this.b < 0.01 &&
       ray.ray.intersectSphere(new THREE.Sphere(new THREE.Vector3(), R), sphere) !== null;
     const sphereDist = onGlobe ? sphere.distanceTo(this.camera.position) : Infinity;
-    const list = this.b > 0.99 ? [...this.pickables, ...this.edgePick] : this.pickables;
+    const list =
+      this.b > 0.99 ? [...this.pickables, ...this.edgePick, ...this.clusterPick] : this.pickables;
     for (const hit of ray.intersectObjects(list, true)) {
       let o: THREE.Object3D | null = hit.object;
       while (o && !o.userData.pick) o = o.parent;
       if (!o || hit.distance > sphereDist + 0.4) continue;
-      const pick = o.userData.pick as { kind: 'node' | 'edge'; id: string };
-      if (pick.kind === 'node') this.selectNode(pick.id);
+      const pick = o.userData.pick as { kind: 'node' | 'edge' | 'cluster'; id: string };
+      if (pick.kind === 'cluster') this.expandCluster(pick.id);
+      else if (pick.kind === 'node') this.selectNode(pick.id);
       else this.selectEdge(pick.id, 0);
       return;
     }
@@ -1453,7 +1677,8 @@ class Globe implements HudHost {
     const portrait = w / h < 0.9;
     if (portrait !== this.portrait) {
       this.portrait = portrait;
-      this.logPos = logicalLayout(NODES, EDGES, portrait);
+      this.logPos = this.logLayout(portrait);
+      this.rebuildAgg();
       if (this.mode === 'logical') {
         this.updateNodes();
         this.rebuildEdges(true);
@@ -1526,6 +1751,20 @@ class Globe implements HudHost {
     this.placeLabels();
   };
   private placeLabels() {
+    for (const c of this.clusters.values()) {
+      const p = c.mesh.position.clone();
+      p.y += 2.2 * c.mesh.scale.x;
+      p.project(this.camera);
+      const on = c.mesh.visible && c.mesh.scale.x > 0.5;
+      c.label.style.opacity = on ? '1' : '0';
+      c.label.style.pointerEvents = on ? 'auto' : 'none';
+      c.label.style.transform =
+        'translate(' +
+        ((p.x * 0.5 + 0.5) * this.w).toFixed(1) +
+        'px,' +
+        ((-p.y * 0.5 + 0.5) * this.h).toFixed(1) +
+        'px)';
+    }
     const v = new THREE.Vector3(),
       up = new THREE.Vector3(),
       cd = this.camera.position.clone().normalize();
@@ -1632,3 +1871,5 @@ export function startGlobe(container: HTMLElement) {
   }
   return g;
 }
+
+const tw1 = (tw: { t: number } | null) => (tw ? easeInOutCubic(clamp01(tw.t)) : 1);

@@ -10,7 +10,9 @@
   <body>
     <div id="stage" aria-label="Omega Factory · 3D world demo 3D scene"></div>
     <script type="module">
-      import { startGlobe } from './globe.ts';
+      import { bootModel } from './model/boot.ts';
+      await bootModel();
+      const { startGlobe } = await import('./globe.ts');
       startGlobe(document.getElementById('stage'));
     </script>
   </body>
