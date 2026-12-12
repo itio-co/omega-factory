@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 export default defineConfig({
   root: resolve(__dirname, 'demo'),
   base: './',
+  publicDir: resolve(__dirname, 'public'),
   build: {
     outDir: resolve(__dirname, 'demo-dist'),
     emptyOutDir: true,

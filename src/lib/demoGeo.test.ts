@@ -10,7 +10,7 @@ import {
   type CountryRaw,
 } from '../../demo/geo';
 
-const dir = new URL('../../demo/public/data/', import.meta.url);
+const dir = new URL('../../public/geo/', import.meta.url);
 const countries = (
   JSON.parse(readFileSync(new URL('countries.json', dir), 'utf8')) as { c: CountryRaw[] }
 ).c.map((c) => {

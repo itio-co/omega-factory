@@ -94,7 +94,7 @@ describe('globe smoke test', () => {
     );
     vi.stubGlobal('requestAnimationFrame', (f: (t: number) => void) => frames.push(f));
     vi.stubGlobal('fetch', async (u: URL) => {
-      const path = 'demo/public/' + u.pathname.replace(/^\//, '');
+      const path = 'public/' + u.pathname.replace(/^\//, '');
       try {
         const txt = readFileSync(path, 'utf8');
         return { ok: true, json: async () => JSON.parse(txt) };

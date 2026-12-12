@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#ece8dc" />
     <title>Omega Factory · 3D board demo</title>
-    <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="../src/lib/components/factory3d/scene/factory3d.css" />
   </head>
-  <body>
+  <body class="f3d">
     <div id="stage" aria-label="Omega Factory · 3D board demo 3D scene"></div>
     <script type="module">
-      import { bootModel } from './model/boot.ts';
+      import { bootModel } from '../src/lib/components/factory3d/scene/boot.ts';
       await bootModel();
       const { startBoard } = await import('./board.ts');
       startBoard(document.getElementById('stage'));
