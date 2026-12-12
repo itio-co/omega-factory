@@ -3,8 +3,9 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { z } from 'zod';
 import { Doc } from '../../demo/model/schema';
 
-const FILE = 'demo/data/omega.schema.json';
-const gen = () => JSON.stringify(z.toJSONSchema(Doc, { io: 'input', unrepresentable: 'any' }), null, 2) + '\n';
+const FILE = 'src/lib/game/packs/omega.schema.json';
+const gen = () =>
+  JSON.stringify(z.toJSONSchema(Doc, { io: 'input', unrepresentable: 'any' }), null, 2) + '\n';
 
 describe('JSON Schema', () => {
   it('is up to date with the zod schema (UPDATE_SCHEMA=1 to regenerate)', () => {
