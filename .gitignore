@@ -10,3 +10,4 @@ playwright-report/
 var/
 .kido/worktrees/
 .wish-writer.lock
+demo-dist
