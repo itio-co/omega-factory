@@ -1,0 +1,94 @@
+# Omega Factory core model (omega: 1).
+# Locked: exactly three root flow kinds. Industry packs may add subtypes under them, never new roots.
+omega: 1
+flowKinds:
+  - id: matter
+    name: Matter
+    unit: t
+    conservation: mass # mass in = mass out, minus declared by-products and waste
+    children:
+      - { id: raw, name: Raw }
+      - { id: wip, name: Work in progress }
+      - { id: finished, name: Finished }
+      - { id: byproduct, name: By-product }
+      - { id: waste, name: Waste and emission }
+      - { id: water, name: Water }
+      - { id: gas, name: Gas }
+  - id: energy
+    name: Energy
+    unit: MW
+    conservation: lossy # conserved minus losses
+    children:
+      - { id: electricity, name: Electricity }
+      - { id: fuel, name: Fuel }
+      - { id: heat, name: Heat }
+  - id: information
+    name: Information
+    unit: msg
+    conservation: copy # can be copied
+    children:
+      - { id: orders, name: Orders }
+      - { id: forecast, name: Forecasts }
+      - { id: status, name: Status and telemetry }
+      - { id: money, name: Money, unit: CR, conservation: ledger } # money is Information with a ledger rule
+
+cargo:
+  - { id: ore, name: Ore, kind: raw, color: ore, phase: solid-bulk, spec: { density: 2500 }, lot: 1 }
+  - { id: ingot, name: Ingot, kind: wip, color: ingot, phase: solid-discrete, spec: { dims: [ 0.6, 0.2, 0.1 ], unitMass: 94 } }
+  - { id: plate, name: Plate, kind: wip, color: plate, phase: solid-discrete, spec: { dims: [ 1, 0.5, 0.02 ], unitMass: 78 } }
+  - id: frame
+    name: Frame
+    kind: finished
+    color: frame
+    phase: solid-discrete
+    spec: { dims: [ 1.2, 0.8, 1 ], unitMass: 120 }
+    packaging: [ { level: pallet, per: 4 }, { level: container, per: 10 } ]
+    moq: 0.1
+  - { id: gear, name: Gear, kind: finished, color: gear, phase: solid-discrete, spec: { dims: [ 0.3, 0.3, 0.05 ], unitMass: 9 }, packaging: [ { level: case, per: 20 }, { level: pallet, per: 30 } ] }
+  - { id: power, name: Electricity, kind: electricity, color: glow, unit: MW, form: electric }
+  - { id: credit, name: Payment, kind: money, color: accent, carrier: electric }
+  - { id: order, name: Purchase order, kind: orders, color: a1, carrier: electric }
+
+externals:
+  - { id: grid, name: Power grid, kinds: [electricity] }
+
+# A system is what we care about: a boundary in Space, the interfaces flows must cross, a scope of flow kinds,
+# a granularity, KPIs and a horizon. Every view is a projection of one system.
+systems:
+  - id: global
+    name: Global supply chain
+    boundary: [world]
+    interfaces:
+      - { at: f1/pwr, dir: in, kinds: [energy], name: Grid connection }
+    scope: { flowKinds: [matter, information], agents: [] }
+    granularity: site
+    kpis: [lead time, landed cost, on-time delivery]
+    horizon: 12 months
+    view: world
+  - id: bangkok
+    name: Bangkok area
+    parent: global
+    boundary: ['city:Bangkok']
+    interfaces:
+      - { at: f1/in, dir: in, kinds: [matter], name: Unload Port }
+      - { at: f1/out, dir: out, kinds: [matter], name: Load Port }
+      - { at: f1, dir: both, kinds: [information], name: Sales office }
+      - { at: f1/pwr, dir: in, kinds: [energy], name: Grid connection }
+    scope: { flowKinds: [matter, energy, information] }
+    granularity: site
+    kpis: [throughput, energy per frame]
+    horizon: 3 months
+    view: world
+  - id: factory-a
+    name: Factory A (First Light)
+    parent: bangkok
+    boundary: ['fac:f1']
+    interfaces:
+      - { at: f1/in, dir: in, kinds: [matter], name: Unload Port }
+      - { at: f1/out, dir: out, kinds: [matter], name: Load Port }
+      - { at: f1/pwr, dir: in, kinds: [energy], name: Grid connection }
+    scope: { flowKinds: [matter, energy] }
+    granularity: component
+    kpis: [utilisation, stock cover]
+    horizon: 1 week
+    view: board

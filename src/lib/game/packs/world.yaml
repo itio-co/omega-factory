@@ -1,0 +1,427 @@
+# World: sites, flows between them (goods one way, money and orders back), hubs and routes.
+omega: 1
+world:
+  sites:
+    - id: f1
+      type: factory
+      name: First Light
+      lon: 100.5
+      lat: 13.75
+      place:
+        continent: Asia
+        cc: THA
+        country: Thailand
+        region: Central
+        city: Bangkok
+      rows:
+        Level: "2"
+        Things: "7"
+      note: Your main factory, in Bangkok. Open it to edit the board inside.
+    - id: f2
+      type: factory
+      name: Gearworks
+      lon: 135.5
+      lat: 34.7
+      place:
+        continent: Asia
+        cc: JPN
+        country: Japan
+        region: Kansai
+        city: Osaka
+      rows:
+        Level: "1"
+        Things: "4"
+      note: Second factory, in Osaka, fed by a transport link from First Light.
+    - id: s1
+      type: supplier
+      name: Pilbara ore
+      lon: 119.75
+      lat: -23.35
+      place:
+        continent: Oceania
+        cc: AUS
+        country: Australia
+        region: Western Australia
+        city: Newman
+      rows:
+        Sells: Ore
+        Price: 2 CR
+      note: "Ore from Newman: rail to Port Hedland, a sea lane through the Lombok Strait, then trucks."
+    - id: s2
+      type: supplier
+      name: Sishen ore
+      lon: 23
+      lat: -27.75
+      place:
+        continent: Africa
+        cc: ZAF
+        country: South Africa
+        region: Northern Cape
+        city: Sishen
+      rows:
+        Sells: Ore
+        Price: 2 CR
+      note: "Ore from South Africa: rail to Saldanha, round the Cape of Good Hope and through Malacca."
+    - id: c1
+      type: market
+      name: Frame buyer
+      lon: 4.5
+      lat: 51.9
+      place:
+        continent: Europe
+        cc: NLD
+        country: Netherlands
+        region: South Holland
+        city: Rotterdam
+      rows:
+        Buys: Frame
+        Pays: 110 CR
+      note: Customer in Rotterdam.
+    - id: c2
+      type: market
+      name: Gear buyer
+      lon: -118.2
+      lat: 34
+      place:
+        continent: North America
+        cc: USA
+        country: United States
+        region: California
+        city: Los Angeles
+      rows:
+        Buys: Gear
+        Pays: 48 CR
+      note: Customer in Los Angeles.
+    - id: c3
+      type: market
+      name: Duisburg buyer
+      lon: 6.76
+      lat: 51.43
+      place:
+        continent: Europe
+        cc: DEU
+        country: Germany
+        region: North Rhine-Westphalia
+        city: Duisburg
+      rows:
+        Buys: Frame
+        Pays: 104 CR
+      note: Customer in Duisburg, reached by the China-Europe rail corridor.
+    - id: c4
+      type: market
+      name: Harbour buyer
+      lon: -74.1
+      lat: 40.8
+      place:
+        continent: North America
+        cc: USA
+        country: United States
+        region: New Jersey
+        city: New York
+      rows:
+        Buys: Gear
+        Pays: 52 CR
+      note: Customer in New York harbour, by sea through the Panama Canal.
+  flows:
+    - from: s1
+      to: f1
+      cargo: ore
+      rate: 24
+    - from: s2
+      to: f1
+      cargo: ore
+      rate: 16
+    - from: f1
+      to: c1
+      cargo: frame
+      rate: 18
+    - from: f1
+      to: f2
+      cargo: ingot
+      rate: 12
+    - from: f2
+      to: c2
+      cargo: gear
+      rate: 9
+    - from: f1
+      to: c3
+      cargo: frame
+      rate: 8
+    - from: f2
+      to: c4
+      cargo: gear
+      rate: 7
+    - { from: c1, to: f1, cargo: credit, rate: 1980 }
+    - { from: c2, to: f2, cargo: credit, rate: 432 }
+    - { from: c3, to: f1, cargo: credit, rate: 832 }
+    - { from: c4, to: f2, cargo: credit, rate: 364 }
+    - { from: f1, to: s1, cargo: credit, rate: 48 }
+    - { from: f1, to: s2, cargo: credit, rate: 32 }
+    - { from: c1, to: f1, cargo: order, rate: 18 }
+    - { from: c2, to: f2, cargo: order, rate: 9 }
+    - { from: c3, to: f1, cargo: order, rate: 8 }
+    - { from: c4, to: f2, cargo: order, rate: 7 }
+  hubs:
+    - id: port_hedland
+      name: Port Hedland
+      type: port
+      lon: 118.58
+      lat: -20.31
+      harbourKm: 60
+    - id: saldanha
+      name: Saldanha Bay
+      type: port
+      lon: 17.95
+      lat: -33.02
+      harbourKm: 80
+    - id: laem_chabang
+      name: Laem Chabang
+      type: port
+      lon: 100.88
+      lat: 13.08
+      harbourKm: 70
+    - id: osaka_port
+      name: Osaka
+      type: port
+      lon: 135.41
+      lat: 34.61
+      harbourKm: 170
+    - id: rotterdam
+      name: Rotterdam
+      type: port
+      lon: 4.02
+      lat: 51.96
+      harbourKm: 60
+    - id: newark
+      name: Port Newark
+      type: port
+      lon: -74.15
+      lat: 40.68
+      harbourKm: 110
+    - id: kix
+      name: Kansai Airport
+      type: airport
+      lon: 135.24
+      lat: 34.43
+    - id: lax
+      name: Los Angeles Airport
+      type: airport
+      lon: -118.41
+      lat: 33.94
+    - id: newman
+      name: Newman
+      type: rail
+      lon: 119.75
+      lat: -23.35
+    - id: sishen
+      name: Sishen
+      type: rail
+      lon: 23
+      lat: -27.75
+    - id: bangkok
+      name: Bangkok
+      type: rail
+      lon: 100.52
+      lat: 13.74
+    - id: nong_khai
+      name: Nong Khai
+      type: rail
+      lon: 102.74
+      lat: 17.88
+    - id: vientiane
+      name: Vientiane
+      type: rail
+      lon: 102.63
+      lat: 17.93
+    - id: luang_prabang
+      name: Luang Prabang
+      type: rail
+      lon: 102.14
+      lat: 19.89
+    - id: boten
+      name: Boten
+      type: rail
+      lon: 101.68
+      lat: 21.17
+    - id: kunming
+      name: Kunming
+      type: rail
+      lon: 102.72
+      lat: 25.04
+    - id: chengdu
+      name: Chengdu
+      type: rail
+      lon: 104.07
+      lat: 30.67
+    - id: xian
+      name: Xi'an
+      type: rail
+      lon: 108.94
+      lat: 34.27
+    - id: lanzhou
+      name: Lanzhou
+      type: rail
+      lon: 103.83
+      lat: 36.06
+    - id: urumqi
+      name: Urumqi
+      type: rail
+      lon: 87.6
+      lat: 43.83
+    - id: dostyk
+      name: Dostyk
+      type: rail
+      lon: 82.57
+      lat: 45.18
+    - id: astana
+      name: Astana
+      type: rail
+      lon: 71.43
+      lat: 51.13
+    - id: moscow
+      name: Moscow
+      type: rail
+      lon: 37.62
+      lat: 55.75
+    - id: brest
+      name: Brest
+      type: rail
+      lon: 23.66
+      lat: 52.1
+  # Information infrastructure (Landauer: information always has a carrier). Light flows (orders, payments)
+  # stay under infoThreshold and cost ~0; heavy ones must route via these and draw power.
+  infoThreshold: 1 MB/s
+  infra:
+    - { id: dc-bkk, name: Bangkok data centre, type: data-center, lon: 100.6, lat: 13.7, bandwidth: 5 GB/s, storage: 20 PB, demand: 12 MW }
+    - { id: cable-apg, name: Asia-Pacific subsea cable, type: subsea-cable, lon: 105, lat: 10, bandwidth: 50 GB/s, demand: 0.2 MW }
+  routes:
+    - id: s1-f1
+      from: s1
+      legs:
+        - mode: rail
+          to: port_hedland
+          via: [ [ 119.3, -22 ], [ 118.9, -21 ] ]
+        - mode: sea
+          to: laem_chabang
+        - mode: road
+          to: f1
+          via: [ [ 100.98, 13.36 ] ]
+    - id: s2-f1
+      from: s2
+      legs:
+        - mode: rail
+          to: saldanha
+          via: [ [ 23.07, -28.33 ], [ 21.15, -29.35 ], [ 19.44, -30.95 ] ]
+        - mode: sea
+          to: laem_chabang
+        - mode: road
+          to: f1
+          via: [ [ 100.98, 13.36 ] ]
+    - id: f1-c1
+      from: f1
+      legs:
+        - mode: road
+          to: laem_chabang
+          via: [ [ 100.98, 13.36 ] ]
+        - mode: sea
+          to: rotterdam
+        - mode: road
+          to: c1
+    - id: f1-f2
+      from: f1
+      legs:
+        - mode: road
+          to: laem_chabang
+          via: [ [ 100.98, 13.36 ] ]
+        - mode: sea
+          to: osaka_port
+        - mode: road
+          to: f2
+    - id: f2-c2
+      from: f2
+      legs:
+        - mode: road
+          to: kix
+        - mode: air
+          to: lax
+        - mode: road
+          to: c2
+    - id: f1-c3
+      from: f1
+      legs:
+        - mode: rail
+          to: nong_khai
+          via: [ [ 100.9, 14.35 ], [ 102.1, 14.97 ], [ 102.8, 16.4 ] ]
+        - mode: rail
+          to: vientiane
+        - mode: rail
+          to: luang_prabang
+          via: [ [ 102.45, 18.9 ] ]
+        - mode: rail
+          to: boten
+          via: [ [ 101.98, 20.69 ] ]
+        - mode: rail
+          to: kunming
+          via: [ [ 100.97, 22.78 ], [ 102.55, 24.35 ] ]
+        - mode: rail
+          to: chengdu
+          via: [ [ 103.7, 27.3 ], [ 104.64, 28.77 ] ]
+        - mode: rail
+          to: xian
+          via: [ [ 107.2, 34.36 ] ]
+        - mode: rail
+          to: lanzhou
+        - mode: rail
+          to: urumqi
+          via: [ [ 102.64, 37.93 ], [ 100.45, 38.93 ], [ 98.5, 39.73 ], [ 93.5, 42.8 ] ]
+        - mode: rail
+          to: dostyk
+        - mode: rail
+          to: astana
+          via: [ [ 79, 46.98 ], [ 73.1, 49.8 ] ]
+        - mode: rail
+          to: moscow
+          via: [ [ 63.6, 53.2 ], [ 61.4, 55.2 ], [ 56, 54.7 ], [ 50.1, 53.2 ], [ 39.7, 54.6 ] ]
+        - mode: rail
+          to: brest
+          via: [ [ 32.05, 54.78 ], [ 27.56, 53.9 ] ]
+        - mode: rail
+          to: c3
+          via: [ [ 21, 52.2 ], [ 16.9, 52.4 ], [ 13.4, 52.5 ], [ 9.7, 52.37 ] ]
+    - id: f2-c4
+      from: f2
+      legs:
+        - mode: road
+          to: osaka_port
+        - mode: sea
+          to: newark
+        - mode: road
+          to: c4
+
+# Information system (slice 6 plays it as a system-design board, like fivenines.fun). Requests are Information
+# flows; every component draws power (E layer); the ERP/MES control the factory, so an outage stops it.
+infoSystems:
+  - id: omega-erp
+    name: Omega ERP
+    host: dc-bkk
+    goals: { nines: 3, budget: 2500, peakRps: 1500, p99Ms: 300 }
+    components:
+      - { id: users, type: client }
+      - { id: lb, type: lb, capacity: 5000, latencyMs: 1, costPerMonth: 120, power: 0.2 kW }
+      - { id: app, type: app, replicas: 2, capacity: 900, latencyMs: 25, costPerMonth: 300, power: 0.4 kW }
+      - { id: cache, type: cache, capacity: 20000, latencyMs: 1, hitRate: 0.8, costPerMonth: 150, power: 0.2 kW }
+      - { id: db, type: db-primary, capacity: 800, latencyMs: 8, costPerMonth: 600, power: 0.6 kW }
+      - { id: erp, type: erp, capacity: 400, latencyMs: 40, costPerMonth: 400, power: 0.3 kW }
+      - { id: mes, type: mes, capacity: 300, latencyMs: 20, costPerMonth: 250, power: 0.2 kW }
+    links:
+      - { from: users, to: lb, qps: 1200, payload: 4 kB }
+      - { from: lb, to: app, qps: 1200 }
+      - { from: app, to: cache, qps: 1200 }
+      - { from: cache, to: db, qps: 240 }
+      - { from: app, to: erp, qps: 150 }
+      - { from: erp, to: mes, qps: 60 }
+    failures:
+      - { component: cache, kind: restart, at: 12:00 }
+    controls:
+      - { from: mes, to: f1/sm, effect: stop }
+      - { from: erp, to: f1, effect: degrade }

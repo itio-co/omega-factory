@@ -1,0 +1,217 @@
+# Factory A (First Light): the board. Units are grid cells; belts run on grid lines.
+omega: 1
+factory:
+  id: first-light
+  site: f1
+  name: First Light
+  interior:
+    x0: -8
+    x1: 8
+    z0: -6
+    z1: 6
+  sections:
+    - id: smelting
+      name: Smelting
+      origin: [ -7, -5 ]
+      size: [ 4, 10 ]
+      cell: 1
+      elev: 0
+      tint: planeA
+    - id: pressing
+      name: Pressing
+      origin: [ -2, -5 ]
+      size: [ 4, 10 ]
+      cell: 1
+      elev: 0.04
+      tint: planeB
+    - id: assembly
+      name: Assembly
+      origin: [ 3, -5 ]
+      size: [ 4, 10 ]
+      cell: 1
+      elev: 0.08
+      tint: planeC
+  components:
+    - id: in
+      custody: true # ownership changes at the gate: the weighbridge reading drives payment
+      meter: { kind: weighbridge, accuracy: 0.005, calibrateDays: 180 }
+      type: port
+      model: import
+      name: Unload Port
+      gate: inlet
+      cell: [ -8, 0 ]
+      size: [ 1, 2 ]
+      rot: 1
+      input: ore
+      output: ore
+      rate: 2.4/s
+      note: The inlet. Ore arrives through this dock and is unloaded onto the belt to raw storage.
+    - id: raw
+      container: silo
+      type: storage
+      model: storage
+      name: Raw storage
+      section: smelting
+      cell: [ -7, -4 ]
+      size: [ 2, 2 ]
+      rot: 0
+      input: ore
+      output: ore
+      rate: buffer
+      stock:
+        item: ore
+        cap: 24
+        slots: 4
+        levels: 3
+      note: Holds ore unloaded at the inlet and feeds the smelter.
+    - id: sm
+      demand: 1.47 MW
+      type: machine
+      model: smelter
+      name: Smelter
+      section: smelting
+      cell: [ -7, 2 ]
+      size: [ 2, 2 ]
+      rot: 0
+      input: ore
+      output: ingot
+      rate: 1.2/s
+      note: Melts 2 ore into 1 ingot.
+    - id: wip
+      container: warehouse
+      type: storage
+      model: buffer
+      name: WIP buffer
+      section: smelting
+      cell: [ -5, -1 ]
+      size: [ 2, 2 ]
+      rot: 0
+      input: ingot
+      output: ingot
+      rate: buffer
+      stock:
+        item: ingot
+        cap: 12
+        slots: 4
+        levels: 3
+      note: Small buffer of ingots between smelting and pressing.
+    - id: pr
+      demand: 0.882 MW
+      type: machine
+      model: press
+      name: Press
+      section: pressing
+      cell: [ -1, 1 ]
+      size: [ 2, 2 ]
+      rot: 0
+      input: ingot
+      output: plate
+      rate: 1.1/s
+      note: Presses ingots into plates.
+    - id: as
+      demand: 0.588 MW
+      type: machine
+      model: assembler
+      name: Assembler
+      section: assembly
+      cell: [ 3, -4 ]
+      size: [ 2, 2 ]
+      rot: 0
+      input: plate
+      output: frame
+      rate: 0.5/s
+      note: Builds frames from plates.
+    - id: fin
+      container: warehouse
+      capacity: { mass: 10 t, volume: 18 m3 } # frames cube out (18) before they weigh out (83)
+      type: storage
+      model: storage
+      name: Finished storage
+      section: assembly
+      cell: [ 5, -1 ]
+      size: [ 2, 2 ]
+      rot: 0
+      input: frame
+      output: frame
+      rate: buffer
+      stock:
+        item: frame
+        cap: 16
+        slots: 4
+        levels: 3
+      note: Holds finished frames until they are loaded at the outlet.
+    - id: pwr
+      type: utility
+      model: power
+      name: Power unit
+      section: pressing
+      cell: [ -1, -4 ]
+      size: [ 1, 1 ]
+      rot: 0
+      input: power
+      output: power
+      rate: 3 MW
+      node: splitter
+      loss: 0.02
+      ratios: { sm: 0.5, pr: 0.3, as: 0.2 }
+      note: Takes electricity from the grid connection and feeds the smelter, press and assembler.
+    - id: out
+      custody: true
+      meter: { kind: scale, accuracy: 0.001, calibrateDays: 90 }
+      type: port
+      model: export
+      name: Load Port
+      gate: outlet
+      cell: [ 8, 0 ]
+      size: [ 1, 2 ]
+      rot: 1
+      input: frame
+      output: frame
+      rate: 0.5/s
+      note: The outlet. Finished frames are loaded at this dock and leave through it.
+  flows:
+    - from: in
+      to: raw
+      cargo: ore
+      path: [ [ -8, 0 ], [ -6, 0 ], [ -6, -2 ] ]
+      rate: 2.4
+    - from: raw
+      to: sm
+      cargo: ore
+      path: [ [ -7, -3 ], [ -7.5, -3 ], [ -7.5, 3 ], [ -7, 3 ] ]
+      rate: 2.4
+    - from: sm
+      to: wip
+      cargo: ingot
+      path: [ [ -5, 3 ], [ -4, 3 ], [ -4, 1 ] ]
+      rate: 1.2
+    - from: wip
+      to: pr
+      cargo: ingot
+      path: [ [ -4, 1 ], [ -3, 1 ], [ -3, 2 ], [ -1, 2 ] ]
+      rate: 1.2
+    - from: pr
+      to: as
+      cargo: plate
+      path: [ [ 1, 2 ], [ 2, 2 ], [ 2, -3 ], [ 3, -3 ] ]
+      rate: 1.1
+    - from: as
+      to: fin
+      cargo: frame
+      path: [ [ 4, -2 ], [ 4, -1 ], [ 5, -1 ] ]
+      rate: 0.5
+    - from: fin
+      to: out
+      cargo: frame
+      path: [ [ 7, 0 ], [ 8, 0 ] ]
+      rate: 0.5
+    - { from: grid, to: pwr, cargo: power, rate: 3 }
+    - { from: pwr, to: sm, cargo: power, rate: 1.47 }
+    - { from: pwr, to: pr, cargo: power, rate: 0.882 }
+    - { from: pwr, to: as, cargo: power, rate: 0.588 }
+  chain: [ in, raw, sm, wip, pr, as, fin, out ]
+  props:
+    - section: assembly
+      cell: [ 3, 3 ]
+    - section: assembly
+      cell: [ 4, 3 ]
