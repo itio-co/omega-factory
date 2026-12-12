@@ -100,3 +100,28 @@ test('movers show only at slow time; routes remain otherwise', async ({ page }) 
   await expect(scene).toHaveAttribute('data-movers', 'off');
   expect(errors).toEqual([]);
 });
+
+test('Scenario picker: saved scopes drive the shared chips; Flame view; save your own', async ({
+  page,
+}) => {
+  const errors = await enter(page, { factory3d: true });
+  const scene = page.getByTestId('factory3d');
+  await expect(scene.locator('canvas')).toBeVisible(SLOW);
+  const bar = page.getByTestId('scopebar');
+  await bar.getByLabel('Scenario', { exact: true }).selectOption({ label: 'Matter flows' });
+  await expect(page.getByTestId('flow-matter')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('flow-energy')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('flow-information')).toHaveAttribute('aria-pressed', 'false');
+  // A place filter shows the Outer aggregate for everything else.
+  await bar.getByLabel('Place').selectOption('f1');
+  await expect(page.getByTestId('outer')).toContainText('Outer:');
+  await bar.getByTestId('flame-toggle').click();
+  await expect(page.getByTestId('flame')).toBeVisible();
+  await bar.getByRole('button', { name: 'Save as…' }).click();
+  await bar.getByLabel('Scenario name').fill('My view');
+  await bar.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(bar.getByLabel('Scenario', { exact: true })).toHaveValue('mine-my-view');
+  await bar.getByLabel('Scenario', { exact: true }).selectOption('');
+  await expect(page.getByTestId('flow-energy')).toHaveAttribute('aria-pressed', 'true');
+  expect(errors).toEqual([]);
+});

@@ -190,7 +190,7 @@ Credit: Teruki Obara (テルえもん), https://note.com/teruemon/n/nac991098834
 - **Station parameters** (later, same shape as the task fields): work-time variability (a distribution, see statistical lots), equipment count, workers, buffers, defect rate, MTBF and MTTR.
 - **Station states:** working, blocked, starved, down. These extend the interop state machine (idle, working, blocked, fault) with starved and down, derived from buffers and failures.
 - **Outputs:** throughput, WIP, utilisation and worker load (task time over takt, weighted by ergonomic class). Little's law links WIP, throughput and lead time.
-- **Scenario compare:** a scenario is a **YAML overlay of a System** (for example I-shaped vs U-shaped layout, humans vs mixed vs robots, worker count). Results are shown side by side, with floor area, conveyor length and power recomputed from the overlaid layout.
+- **Scenario compare:** a scenario is a **YAML overlay of a System** (the Scenario of decision 65, which also carries a scope, a view and a metric) (for example I-shaped vs U-shaped layout, humans vs mixed vs robots, worker count). Results are shown side by side, with floor area, conveyor length and power recomputed from the overlaid layout.
 - **Parameter sweeps** over a scenario field (for example workers 4 to 10) and **CSV export** of results.
 - **Gaps in their tools that our model already covers:** travel time (paths and distances), branching (fan-in/fan-out nodes), breaks (calendar and Space-Time model). **Changeovers** are a future setup cost on a station (time and cost per product switch), not modelled yet.
 
@@ -219,6 +219,26 @@ Reference: Reddit r/TopologyAI, "Opus 5.5 built a 3D warehouse app that looks li
 - **The 3D view is just another view over the same data model** (sites, trucks, docks, inventory, shipments); changing the look does not change the structure. This matches views as projections of one model.
 - **Click any object for a live status inspector,** in all views (World map, Place View, Floor Plan).
 - **Warehouse KPIs, as what the in-game WMS knows:** stock levels, shipment timeline, dock availability, truck and forklift status, on-time delivery, across several sites. Because these are what the WMS _knows_, they are built from Information that reached it (tracking messages), not from engine truth, and belong to the slice 6 "view through the IS".
+
+## Scope, Scenarios and Flame Profiling
+
+Large systems have a lot of data, so every view plays only inside a **Scope** (t141u, t142u). The user named the saved scope a **Scenario** (t144u), the same word as the what-if overlay in line analysis. There is one concept.
+
+### Scope (the filters)
+
+One Scope object is shared by all views (World map, Place View, Floor Plan, Tree, Yamazumi, Flame), like the time bar, flow chips and System picker. Filters: **places**, a **System** subtree, **products**, **flow type** (matter, energy, information), **tags** and a **time window**. Everything outside the scope collapses into **one Outer node** with the aggregate in and out rate per cargo. The partition is exact: internal + inbound + outbound + excluded equals the total, per cargo (tested in \`scopeBalance\`). This reuses Inner/Outer from decision 53.
+
+### Scenario (a saved scope, optionally a what-if)
+
+A Scenario is a named YAML object: a **scope**, optional parameter **overrides**, and an optional **view** (world, place, floor, flame) and **metric**. With no overrides it is a saved view. With overrides it is a what-if: the override is applied to a copy of the board (\`applyOverrides\`, the model is untouched) so results compare side by side. Example: \`v8-fast-frontdrive\` sets Front drive to 12 s and opens Flame on lead time. Packs ship Scenarios (\`views.yaml\`, \`v8-line.yaml\`); players save their own from the scope bar (\`Save as…\`, YAML in local storage). Overrides are limited to a few component fields for now (cost, demand, rate, leadTime, tags); the validator checks that scopes, products, systems, metrics and override targets exist.
+
+A Scenario is **content**, not Logic: the code only has the generic filter and override rules (decision 55). The scope bar has a Scenario picker, a Place filter, Save and the Flame toggle, and shows the Outer aggregate.
+
+### Flame Profiling view
+
+Bars are the nested System hierarchy (world, place, building, line, station, task). Width is a selectable **metric** (lead time, cost, energy, WIP). Metrics are YAML content (\`metrics\`: id, name, unit, source, default); only the aggregation is code. Default is the aggregated **flame graph** (children side by side, width = share). Optional **flame chart** mode for the time metric puts time on x: place and building levels run in parallel, line, station and task levels in sequence. Click a bar to zoom, click the top bar to zoom out. It respects the Scope (out-of-scope bars become Outer, the total is unchanged) and the active Scenario's overrides. Fixture: \`packs/v8-line.yaml\` (Front drive is the widest station).
+
+Decisions: **64** one shared Scope with Outer collapse; **65** Scenario = scope + overrides + view + metric (one concept, YAML); **66** Flame Profiling over the System hierarchy with YAML metrics.
 
 ## Open questions
 
