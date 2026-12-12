@@ -39,8 +39,9 @@ describe('Tree View groupings', () => {
 
 describe('in-app navigation', () => {
   it('turns scene page links into view changes', () => {
-    const b = parseNav('./index.html?from=world&site=f1&focus=cmp:sm')!;
-    expect(b.mode).toBe('board');
+    const b = parseNav('./index.html?from=place&site=f1&focus=cmp:sm')!;
+    expect(b.mode).toBe('floor');
+    expect(parseNav('./place.html?site=f1')!.mode).toBe('place');
     expect(b.params.get('focus')).toBe('cmp:sm');
     expect(parseNav('./world.html')!.mode).toBe('world');
     expect(parseNav('https://x.dev/a/world.html?focus=site:f1')!.params.get('focus')).toBe(

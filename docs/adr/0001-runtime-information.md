@@ -65,6 +65,78 @@ The user also decided that the game does not track individual objects. It tracks
 - New modules (later, separate PRs): `model/stats.ts` (moments, binomial, Poisson, queues, seeded RNG), `runtime/messages.ts` (send, route, deliver, lose), `runtime/actors.ts` (knowledge, decision rules), plus YAML sections for message types, distributions and failure models.
 - The content guard (`contentGuard.test.ts`) keeps all parameters out of code.
 
+## Electronics and device design (slices 3 and 4)
+
+Doc only; nothing here is implemented. Branch note: added on `feat/factory3d-board` (PR B, local commit, not yet pushed).
+
+### Electronics factory pack (slice 3)
+
+- An analog/digital electronics pack in YAML: wafer yield and chip binning are **statistical Separators** (the lot distribution of speed/leakage splits into grades by threshold; the binomial/normal split feeds the by-product and waste outputs). Test stations are **meters** with tolerance and noisy sampling. Firmware flashing is **embedding Information into Matter**: the lot's information channel gains a firmware version, and the item's type changes through a rule.
+- **Traceable types.** A YAML `traceable: true` flag on a type (serial-numbered devices) promotes it from a lot to individually tracked objects with serial numbers. Everything else stays a statistical lot. Promotion is per type, so the lot machinery stays the default.
+- **A device's inside is a System.** Zoom into a device and its parts are nodes, signals and power are flows.
+  - **Analog** signals are continuous Information riding on an Energy carrier, with noise and tolerance.
+  - **Digital** signals are discrete and clocked on the Space-Time axis, with the clock as a time scale.
+
+## Device design: Blueprint mode (slice 4, extended)
+
+The player designs circuit boards and connects components into electrical devices, engines and machines. This is the slice 4 Blueprint mode extended from BOMs to wiring.
+
+### Ports
+
+- Components (YAML) declare **typed ports**: electrical (voltage, current), analog signal, digital signal, mechanical (torque, rpm, shaft), fluid, thermal. Each port type is a Matter, Energy or Information flow kind (electrical, mechanical and thermal are Energy; fluid is Matter; signals are Information on a carrier), so ports reuse the existing flow kinds, units and conservation rules.
+- A port has a direction (source, sink, bidirectional), rated ranges (for example 3.0 to 3.6 V, at most 200 mA) and the dimensions of its quantities.
+
+### Connections
+
+- Only compatible ports connect: same flow kind and dimension, opposite directions, overlapping ranges. On a PCB a connection is a **net** (several ports on one node); in machines it is a **joint** or **shaft** (mechanical coupling with a ratio).
+- Formally a design is a **wiring diagram**: components are objects with their ports as boundary, connections are morphisms between ports, and a design composes them. This is the same category the model already uses (objects, morphisms, composition), one level inside a device.
+
+### A design is a System
+
+- A design is a System. Its **exposed boundary ports** (connector pins, shaft output, intake) become the device's interface, so the device can sit inside a bigger design or a factory as one black box.
+- A finished design becomes a **producible item**: a cargo type that appears in packs. Its **BOM is derived automatically** from the components and connectors in the design, plus assembly steps and labour/energy from YAML. Opaque parts stay opaque.
+
+### Validation
+
+- **Port compatibility:** every connection joins compatible ports; unconnected required ports are errors.
+- **Power budget:** the sum of loads on each supply net stays within the source rating (with margin from YAML); a device draws what its loads need.
+- **Energy conservation:** energy in = energy out + losses + stored; every conversion (regulator, motor, engine) has an efficiency and the rest leaves as heat on the thermal ports.
+- **Tolerance statistics:** component tolerances are distributions (YAML). Propagating means and variances through the design gives the probability that it meets its spec, i.e. the **design yield**, which feeds the statistical lots of the factory that builds it.
+
+### Data and engine split
+
+- Components, designs and their parameters live in YAML. The engine (code) holds only the generic **connection rules** (port compatibility, net and joint composition) and **compute rules** (budget, conservation, moment propagation).
+
+### Fidelity
+
+- Game-level: rates, power budgets, ratios and tolerance statistics. Not SPICE or CAD. Transient behaviour, signal integrity and mechanical stress are out of scope. **KiCad / CAD export** comes later as a one-way export of the netlist and BOM.
+
+### Open questions
+
+- Port type catalogue as a pack section (extensible) vs a closed enum.
+- How designs version when items already in stock were built from an older revision.
+
+## Views, Place View and Floor Plan View (placeholders, editors are a later slice)
+
+Doc only, plus placeholder types in `src/lib/game/model/place.ts` and placeholder routing in the shell. The World map ends at a Place (World, region, area, Place; place kinds such as Factory, Port, Shop, Warehouse and Data center are YAML `world.placeKinds`). The views form a hierarchy:
+
+**World map → Place View → Floor Plan View**
+
+- **Place View** (site plot): buildings, yards, parking, docks, and the **paths between buildings** (pedestrian, vehicle/forklift, conveyor). The **fence is the System boundary** of the Place; gates are its interfaces. Selecting a Place on the map opens its Place View. From it you pick a **building and a level**.
+- **Floor Plan View** is its own view, separate from the Place View: one level of one building with **rooms, zones, racks, lines and machines on a grid**, plus the **indoor paths**. In PR C the factory board is the Floor Plan View of the factory's single building and level.
+- All views share the **time bar, flow-kind chips and System picker** (the shared store in the shell), so the same (space × time) view coordinate and filters apply everywhere. Shell routing: `world.html` → `place.html?site=…` → `index.html?site=…&building=…&level=…` (page names kept from the standalone scenes; the in-app mode names are world, place, floor). Each level has a back link to the one above.
+
+Layers across the two views:
+
+1. **Site plot** (Place View): buildings, yards, parking, docks, fence.
+2. **Floor plans** per building and level (Floor Plan View): rooms, zones, racks, lines and machines on a grid; the board's grid planes generalise to floors.
+3. **Paths:** pedestrian, vehicle/forklift and conveyor, each with a width, a direction and a capacity; outdoor ones belong to the Place View, indoor ones to the Floor Plan. Intersections can become **bottlenecks** (capacity shared, queueing as in the statistical lots section).
+4. **People and vehicles are statistical cohorts:** shift headcount, walking rates, vehicle trips (integer counts with rate distributions). They are drawn individually only in Physical zoom, generated from a seeded RNG, never stored.
+5. **Path distances feed transport time and cost:** length and speed along paths (including the hop through a building entrance) give move time and energy for internal transport, which flows into the Space-Time model and costs.
+6. **Layouts are YAML.** The engine holds only generic rules: collision (grid overlap), capacity (flow per width) and pathfinding (shortest or least-congested route).
+
+Open questions: how floors stack on the board grid planes; whether a path network is a category of its own (nodes = junctions, morphisms = path segments) so transport reuses the same composition rules; how a building's levels connect (stairs, lifts) as paths.
+
 ## Open questions
 
 - Time step: fixed tick per time level vs event-driven for messages.

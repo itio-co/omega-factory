@@ -1,0 +1,88 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// The 3D views are heavy (software WebGL in CI), so run them one at a time.
+test.describe.configure({ mode: 'serial' });
+test.setTimeout(90_000);
+// The first open lazy-loads the three.js chunks (dev server transforms them on demand).
+const SLOW = { timeout: 45_000 };
+
+async function enter(page: Page, features: Record<string, boolean>) {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.route('**/config.json', (route) => route.fulfill({ json: { features } }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Enter the factory' }).click();
+  return errors;
+}
+
+test('factory3d off: the old shell is unchanged', async ({ page }) => {
+  await enter(page, { factory3d: false });
+  await expect(page.getByRole('button', { name: 'Save factory' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Main navigation' })).toContainText('Factory');
+  await expect(page.getByTestId('factory3d')).toHaveCount(0);
+  await expect(page.getByTestId('model-checks')).toHaveCount(0);
+});
+
+test('factory3d on: the 3D board is the main page, wired to the running game', async ({ page }) => {
+  const errors = await enter(page, { factory3d: true, wishes: true });
+  const scene = page.getByTestId('factory3d');
+  await expect(scene).toHaveAttribute('data-mode', 'floor', SLOW);
+  await expect(scene.locator('canvas')).toBeVisible(SLOW);
+  // HUD numbers come from the engine, not the demo constants.
+  await expect(scene.locator('.hud-stats')).not.toContainText('1,240');
+  // The old shell's features stay reachable from the dock.
+  const dock = page.getByTestId('dock');
+  await expect(dock.getByRole('button', { name: 'Make a Wish' })).toBeVisible();
+  await dock.getByRole('button', { name: 'Open quest board' }).click();
+  await expect(page.locator('.panel-backdrop')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.panel-backdrop')).toHaveCount(0);
+  await dock.getByRole('button', { name: '2× speed' }).click();
+  await expect(dock.getByRole('button', { name: '2× speed' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.getByRole('button', { name: 'Model checks' }).click();
+  await expect(page.getByTestId('model-checks')).toContainText('All rules hold');
+  expect(errors).toEqual([]);
+});
+
+test('switch to the World map; chips, time bar and Tree groupings are shared', async ({ page }) => {
+  const errors = await enter(page, { factory3d: true });
+  const scene = page.getByTestId('factory3d');
+  await expect(scene.locator('canvas')).toBeVisible(SLOW);
+  await scene.getByRole('link', { name: 'World map' }).click();
+  await expect(scene).toHaveAttribute('data-mode', 'world');
+  await expect(scene.locator('canvas')).toBeVisible(SLOW);
+
+  for (const k of ['matter', 'energy', 'information'])
+    await expect(page.getByTestId('flow-' + k)).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('flow-energy').click();
+  await expect(page.getByTestId('flow-energy')).toHaveAttribute('aria-pressed', 'false');
+
+  await page.getByTitle('Hour', { exact: true }).click();
+  await expect(page.getByTestId('view-coord')).toContainText('x h');
+
+  await scene.getByRole('button', { name: 'Tree view' }).click();
+  const tree = scene.locator('.tree');
+  await expect(tree).toHaveClass(/open/);
+  await tree.getByLabel('Group by').selectOption('origin');
+  await expect(tree.getByRole('treeitem', { name: /Inner/ }).first()).toBeVisible();
+  await tree.getByLabel('Group by').selectOption('bom');
+  await expect(tree.getByRole('treeitem', { name: /Frame/ }).first()).toBeVisible();
+
+  // World map -> Place View (site plot) -> Floor Plan View, in place; the shared controls stay.
+  await scene.getByRole('link', { name: 'Place View', exact: true }).click();
+  await expect(scene).toHaveAttribute('data-mode', 'place');
+  await expect(page.getByTestId('place-view')).toContainText('First Light');
+  await expect(page.getByTestId('flow-matter')).toBeVisible();
+  await expect(page.getByTestId('view-coord')).toContainText('site:f1');
+  await page.getByRole('button', { name: 'Open Floor Plan' }).click();
+  await expect(scene).toHaveAttribute('data-mode', 'floor');
+  await expect(scene.locator('canvas')).toBeVisible(SLOW);
+  await scene.getByRole('link', { name: 'Back to the Place View' }).click();
+  await expect(scene).toHaveAttribute('data-mode', 'place');
+  await page.getByRole('button', { name: 'World map' }).click();
+  await expect(scene).toHaveAttribute('data-mode', 'world');
+  expect(errors).toEqual([]);
+});

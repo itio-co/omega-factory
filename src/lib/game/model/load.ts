@@ -308,8 +308,16 @@ function rules(m: Omit<Model, 'C' | 'layout'>, layout: Layout, C: Cat): Issue[] 
   f.chain.forEach(
     (c, i) => compIds.has(c) || e('chain names unknown component ' + c, ['factory', 'chain', i]),
   );
-  if (!m.world.sites.some((s) => s.id === f.site && s.type === 'factory'))
-    e('factory site ' + f.site + ' is not a factory site in the world', ['factory', 'site']);
+  const placeKind = (t: string) => m.world.placeKinds.find((k) => k.id === t);
+  if (!m.world.sites.some((s) => s.id === f.site && placeKind(s.type)?.inside === 'board'))
+    e('factory site ' + f.site + ' is not a Place with an inside board in the world', [
+      'factory',
+      'site',
+    ]);
+  m.world.sites.forEach((s, i) => {
+    if (!placeKind(s.type))
+      e('site ' + s.id + ': unknown place kind ' + s.type, ['world', 'sites', i, 'type']);
+  });
   for (const li of layoutIssues(layout)) out.push({ msg: li.msg, path: li.path, level: li.level });
   // World references.
   const siteIds = new Set<string>();

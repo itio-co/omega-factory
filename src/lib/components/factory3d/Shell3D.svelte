@@ -1,0 +1,271 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import {
+    BookOpen,
+    ChevronDown,
+    CircleHelp,
+    Download,
+    Flag,
+    FlaskConical,
+    RotateCcw,
+    Save,
+    ShieldCheck,
+    Sparkles,
+    TriangleAlert,
+    Upload,
+  } from '@lucide/svelte';
+  import type { Session } from '../../session.svelte';
+  import { gameIssues, gameSummary } from '../../game/model/bridge';
+  import Factory3D from './Factory3D.svelte';
+  import ModelChecks from './ModelChecks.svelte';
+  import { setLive } from './scene/core';
+
+  let {
+    session,
+    wishes = false,
+    onwish,
+    onimport,
+    onreset,
+  }: {
+    session: Session;
+    wishes?: boolean;
+    onwish: () => void;
+    onimport: () => void;
+    onreset: () => void;
+  } = $props();
+  let files = $state(false),
+    checks = $state(false);
+  const game = $derived(session.editorGame);
+  const issues = $derived(gameIssues(game).length);
+
+  // The main page of the app with factory3d on: the full-screen 3D scene (factory board or World map) with
+  // the shared HUD. The running game feeds the HUD numbers; everything else in the old shell stays reachable
+  // from the dock. The scene only reads engine state (a projection of ground truth), it never writes to it.
+  onMount(() => {
+    setLive(() => ({
+      credits: session.editorGame.state.credits,
+      rate: [...gameSummary(session.editorGame).totals.values()].reduce((s, v) => s + v, 0),
+    }));
+    return () => setLive(null);
+  });
+</script>
+
+<Factory3D start="floor" shell>
+  <nav class="dock" aria-label="Main navigation" data-testid="dock">
+    <button aria-label="Open quest board" title="Quests" onclick={() => (session.panel = 'quests')}
+      ><Flag size={20} /><span>Quests</span></button
+    >
+    <button aria-label="Open Logic Lab" title="Logic Lab" onclick={() => (session.panel = 'lab')}
+      ><FlaskConical size={20} /><span>Discover</span></button
+    >
+    <button
+      aria-label="Open Insight Journal"
+      title="Insight Journal"
+      onclick={() => (session.panel = 'journal')}
+      ><BookOpen size={20} /><span>Journal</span>{#if game.state.journal.length}<i
+          >{game.state.journal.length}</i
+        >{/if}</button
+    >
+    <button
+      aria-label="Open field guide"
+      title="Field guide"
+      onclick={() => (session.panel = 'help')}><CircleHelp size={20} /><span>Guide</span></button
+    >
+    {#if wishes}<button aria-label="Make a Wish" title="Make a Wish" onclick={onwish}
+        ><Sparkles size={20} /><span>Wish</span></button
+      >{/if}
+    <span class="sep"></span>
+    <div class="speed" role="group" aria-label="Simulation speed">
+      {#each [1, 2, 4] as s (s)}<button
+          class:on={session.speed === s}
+          aria-label="{s}× speed"
+          aria-pressed={session.speed === s}
+          onclick={() => (session.speed = s)}>{s}×</button
+        >{/each}
+    </div>
+    <span class="sep"></span>
+    <button aria-label="Save factory" title="Save factory" onclick={() => session.save()}
+      ><Save size={20} /><span>Save</span></button
+    >
+    <div class="menu">
+      <button aria-expanded={files} aria-label="Factory menu" onclick={() => (files = !files)}
+        ><ChevronDown size={20} /><span>Factory</span></button
+      >
+      {#if files}<div class="pop">
+          <button
+            onclick={() => {
+              session.export();
+              files = false;
+            }}><Download size={16} />Export save</button
+          ><button
+            onclick={() => {
+              onimport();
+              files = false;
+            }}><Upload size={16} />Import save</button
+          ><button
+            onclick={() => {
+              onreset();
+              files = false;
+            }}><RotateCcw size={16} />Start a new factory</button
+          >
+        </div>{/if}
+    </div>
+  </nav>
+  <div class="checks">
+    <button
+      class:warn={issues > 0}
+      aria-expanded={checks}
+      aria-label="Model checks"
+      onclick={() => (checks = !checks)}
+      >{#if issues}<TriangleAlert size={16} />{issues} to check{:else}<ShieldCheck size={16} />Rules
+        hold{/if}</button
+    >
+    {#if checks}<ModelChecks {game} />{/if}
+  </div>
+</Factory3D>
+
+<style>
+  .dock {
+    position: fixed;
+    right: 10px;
+    top: calc(64px + env(safe-area-inset-top));
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px;
+    border-radius: 16px;
+    background: var(--glass);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 6px 20px rgba(60, 70, 50, 0.14);
+  }
+  .dock button {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    gap: 1px;
+    min-width: 52px;
+    padding: 6px 4px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-size: 10px;
+    cursor: pointer;
+  }
+  .dock button:hover,
+  .dock button[aria-expanded='true'],
+  .dock .speed button.on {
+    background: rgba(233, 169, 59, 0.22);
+  }
+  .dock i {
+    position: absolute;
+    top: 2px;
+    right: 8px;
+    min-width: 15px;
+    padding: 0 4px;
+    border-radius: 8px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 9px;
+    font-style: normal;
+  }
+  .sep {
+    height: 1px;
+    margin: 2px 6px;
+    background: var(--line);
+  }
+  .speed {
+    display: flex;
+    flex-direction: column;
+  }
+  .speed button {
+    font-size: 12px;
+    padding: 4px;
+  }
+  .menu {
+    position: relative;
+  }
+  .pop {
+    position: absolute;
+    right: calc(100% + 8px);
+    bottom: 0;
+    display: grid;
+    min-width: 190px;
+    padding: 6px;
+    border-radius: 12px;
+    background: var(--glass);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 6px 20px rgba(60, 70, 50, 0.18);
+  }
+  .pop button {
+    display: flex;
+    justify-items: start;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    padding: 8px 10px;
+  }
+  .checks {
+    position: fixed;
+    left: 10px;
+    top: calc(64px + env(safe-area-inset-top));
+    z-index: 30;
+    display: grid;
+    gap: 6px;
+    width: min(320px, calc(100vw - 100px));
+    pointer-events: none;
+  }
+  .checks > * {
+    pointer-events: auto;
+  }
+  .checks > button {
+    justify-self: start;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--glass);
+    backdrop-filter: blur(8px);
+    color: var(--ink);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .checks > button.warn {
+    color: #b3541e;
+  }
+  @media (max-width: 759px) {
+    .dock {
+      top: auto;
+      right: 8px;
+      left: 8px;
+      bottom: calc(70px + env(safe-area-inset-bottom));
+      flex-direction: row;
+      overflow-x: auto;
+      justify-content: space-between;
+    }
+    .dock button {
+      min-width: 44px;
+    }
+    .speed {
+      flex-direction: row;
+    }
+    .sep {
+      width: 1px;
+      height: auto;
+      margin: 4px 2px;
+    }
+    .pop {
+      right: 0;
+      bottom: calc(100% + 8px);
+    }
+    .checks {
+      top: calc(104px + env(safe-area-inset-top));
+    }
+  }
+</style>

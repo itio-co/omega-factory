@@ -1,6 +1,14 @@
 # World: sites, flows between them (goods one way, money and orders back), hubs and routes.
 omega: 1
 world:
+  # Place kinds: the leaf of the map hierarchy (World, region, area, Place). `inside: board` opens the inside view.
+  placeKinds:
+    - { id: factory, name: Factory, inside: board }
+    - { id: supplier, name: Supplier }
+    - { id: market, name: Shop }
+    - { id: port, name: Port }
+    - { id: warehouse, name: Warehouse }
+    - { id: data-center, name: Data center }
   sites:
     - id: f1
       type: factory

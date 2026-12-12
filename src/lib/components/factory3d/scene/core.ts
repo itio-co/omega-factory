@@ -521,12 +521,17 @@ export interface HudHost {
   invalidate(): void;
 }
 /** URL of one of the demo pages, keeping theme/perf params and dropping focus state. */
-export function pageUrl(page: 'board' | 'world', extra: Record<string, string> = {}) {
+/** 'board' is the Floor Plan view (the factory board), 'place' the Place View (site plot), 'world' the map. */
+export function pageUrl(page: 'board' | 'place' | 'world', extra: Record<string, string> = {}) {
   const q = pageParams();
   for (const k of ['focus', 'from', 'level']) q.delete(k);
   for (const [k, v] of Object.entries(extra)) q.set(k, v);
   const s = q.toString();
-  return './' + (page === 'board' ? 'index.html' : 'world.html') + (s ? '?' + s : '');
+  return (
+    './' +
+    (page === 'board' ? 'index.html' : page === 'place' ? 'place.html' : 'world.html') +
+    (s ? '?' + s : '')
+  );
 }
 /** Fade the page out, then go to the url. The next page fades in when it sees ?from=. */
 export function goWithFade(url: string) {
@@ -576,15 +581,19 @@ export class Hud {
     top.className = 'hud-top';
     top.innerHTML =
       '<div class="brand"><b>Ω</b><span>' +
-      (page === 'board' ? 'Factory' : 'World') +
+      (page === 'board' ? 'Floor plan' : 'World') +
       '</span></div>' +
       '<nav class="seg" aria-label="Pages">' +
       '<a href="./index.html' +
       qs() +
       '" class="' +
       (page === 'board' ? 'on' : '') +
-      '" aria-label="Factory board">' +
+      '" aria-label="Floor plan">' +
       ICONS.board +
+      '</a><a href="./place.html' +
+      qs() +
+      '" aria-label="Place View">' +
+      ICONS.building +
       '</a><a href="./world.html' +
       qs() +
       '" class="' +
@@ -614,15 +623,22 @@ export class Hud {
           navHook(a.getAttribute('href')!);
         }),
     );
-    if (page === 'board' && pageParams().get('from') === 'world') {
+    const from = pageParams().get('from');
+    if (page === 'board' && (from === 'world' || from === 'place')) {
       const back = document.createElement('a');
       back.className = 'back';
-      back.setAttribute('aria-label', 'Back to the site on the map');
+      back.setAttribute(
+        'aria-label',
+        from === 'place' ? 'Back to the Place View' : 'Back to the site on the map',
+      );
       back.innerHTML = ICONS.back;
-      back.href = pageUrl('world', {
-        focus: 'site:' + (pageParams().get('site') ?? 'f1'),
-        level: '6',
-      });
+      back.href =
+        from === 'place'
+          ? pageUrl('place', { site: pageParams().get('site') ?? 'f1' })
+          : pageUrl('world', {
+              focus: 'site:' + (pageParams().get('site') ?? 'f1'),
+              level: '6',
+            });
       back.onclick = (e) => {
         e.preventDefault();
         goWithFade(back.href + (back.href.includes('?') ? '&' : '?') + 'from=board');
@@ -656,6 +672,10 @@ export class Hud {
     this.stats = document.createElement('div');
     this.stats.className = 'hud-stats';
     mountRoot().appendChild(this.stats);
+    const refresh = setInterval(() => {
+      if (!this.stats.isConnected) clearInterval(refresh);
+      else if (liveStats()) this.setStats([]);
+    }, 1000);
 
     this.sheet = document.createElement('section');
     this.sheet.className = 'sheet';
@@ -704,6 +724,13 @@ export class Hud {
     return b;
   }
   setStats(items: [keyof typeof ICONS, string][]) {
+    // In the app the real game supplies the numbers (credits, flow rate); standalone pages show demo values.
+    const l = liveStats();
+    if (l)
+      items = [
+        ['bolt', l.rate.toFixed(1) + '/s'],
+        ['coin', Math.round(l.credits).toLocaleString()],
+      ];
     this.stats.innerHTML = items
       .map(([icon, text]) => '<span>' + ICONS[icon] + '<b>' + text + '</b></span>')
       .join('');
@@ -818,3 +845,11 @@ export function setShared(patch: Partial<typeof shared>) {
   Object.assign(shared, patch);
   for (const fn of [...subs]) fn();
 }
+
+// ---------- live game numbers (the app shell feeds the HUD from the running engine; read-only) ----------
+export type Live = { credits: number; rate: number };
+let live: (() => Live) | null = null;
+export const setLive = (fn: (() => Live) | null) => {
+  live = fn;
+};
+export const liveStats = () => live?.() ?? null;
