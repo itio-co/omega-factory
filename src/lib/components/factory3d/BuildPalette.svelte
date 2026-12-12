@@ -1,0 +1,156 @@
+<script lang="ts">
+  import { ACTIVE } from '../../game/model/active';
+  import { isGate } from '../../game/model/layoutRules';
+  import { stripCount } from '../../game/model/names';
+  import { scopeState as s } from './scope.svelte';
+
+  // Build mode: one icon per station type in the pack. Drag an icon onto the Floor Plan to place a ghost of it,
+  // then move, turn and Accept or Reject it there. Tap a station on the plan to move or turn it the same way.
+  const types = $derived.by(() => {
+    void s.modelRev;
+    return ACTIVE.layout.machines.filter((m) => !isGate(m));
+  });
+  const edited = $derived(
+    Object.keys(s.edits.counts).length +
+      Object.keys(s.edits.moves).length +
+      Object.keys(s.edits.rots ?? {}).length +
+      (s.edits.added ?? []).length >
+      0,
+  );
+  const count = (id: string, counted: boolean) => {
+    void s.modelRev;
+    return counted ? s.effectiveCount(id) : s.stationsOf(id);
+  };
+  const counted = (id: string) =>
+    ACTIVE.factory.components.find((c) => c.id === id)?.count !== undefined;
+  // A glyph per kind of station, from its name and model (generic: unknown kinds get a box).
+  const glyph = (id: string, name: string, kind: string) => {
+    const n = (id + ' ' + name).toLowerCase();
+    if (n.includes('drill')) return 'drill';
+    if (n.includes('furnace') || kind === 'smelter') return 'furnace';
+    if (n.includes('cable')) return 'cable';
+    if (n.includes('circuit')) return 'circuit';
+    if (kind === 'storage' || kind === 'buffer') return 'chest';
+    if (kind === 'power') return 'power';
+    return 'box';
+  };
+</script>
+
+<div class="palette" role="toolbar" aria-label="Build" data-testid="build-palette">
+  {#each types as m (m.id)}
+    {@const g = glyph(m.id, m.name, m.kind)}
+    <button
+      class="ico"
+      data-testid={'palette-' + m.id}
+      aria-label={'Place ' + stripCount(m.name)}
+      title={'Drag onto the floor: ' + stripCount(m.name)}
+      onpointerdown={(e) => {
+        e.preventDefault();
+        s.beginGhost?.(m.id, e);
+      }}
+      onclick={(e) => {
+        if (e.detail === 0) s.beginGhost?.(m.id, null);
+      }}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        {#if g === 'drill'}<path d="M8 3h8v6l-4 12-4-12z" /><path d="M8 9h8" />
+        {:else if g === 'furnace'}<rect x="4" y="6" width="16" height="15" rx="2" /><path
+            d="M9 21v-5h6v5M8 6V3h3v3"
+          />
+        {:else if g === 'cable'}<circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="3" />
+        {:else if g === 'circuit'}<rect x="6" y="6" width="12" height="12" rx="1" /><path
+            d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"
+          />
+        {:else if g === 'chest'}<rect x="3" y="8" width="18" height="12" rx="2" /><path
+            d="M3 12h18M10 12v3h4v-3M6 8l2-4h8l2 4"
+          />
+        {:else if g === 'power'}<path d="M13 2 5 14h6l-1 8 8-12h-6z" />
+        {:else}<rect x="5" y="5" width="14" height="14" rx="2" />{/if}
+      </svg>
+      <span class="nm">{stripCount(m.name)}</span>
+      <b data-testid={'palette-count-' + m.id}>{count(m.id, counted(m.id))}</b>
+    </button>
+  {/each}
+  {#if edited}<button
+      class="reset"
+      data-testid="build-reset"
+      aria-label="Reset my changes"
+      title="Reset my changes"
+      onclick={() => s.resetEdits()}>↺</button
+    >{/if}
+</div>
+
+<style>
+  .palette {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 960px;
+    display: flex;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 14px;
+    background: #fbfaf5;
+    box-shadow: 0 6px 20px rgba(60, 70, 50, 0.14);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .ico {
+    position: relative;
+    flex: 1 0 46px;
+    max-width: 84px;
+    display: grid;
+    justify-items: center;
+    gap: 1px;
+    padding: 5px 2px 3px;
+    border: 0;
+    border-radius: 10px;
+    background: #f1eee3;
+    color: #3f4637;
+    font:
+      600 9px system-ui,
+      sans-serif;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: grab;
+  }
+  .ico:active {
+    cursor: grabbing;
+    background: #ffe9b8;
+  }
+  svg {
+    width: 24px;
+    height: 24px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+  .nm {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  b {
+    position: absolute;
+    top: 2px;
+    right: 3px;
+    min-width: 16px;
+    padding: 0 3px;
+    border-radius: 999px;
+    background: #e9a93b;
+    color: #fff;
+    font-size: 9px;
+    line-height: 15px;
+  }
+  .reset {
+    flex: 0 0 34px;
+    border: 0;
+    border-radius: 10px;
+    background: #f1eee3;
+    font-size: 18px;
+    cursor: pointer;
+  }
+</style>

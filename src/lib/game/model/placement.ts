@@ -7,17 +7,95 @@
 import type { Model } from './load';
 import { isGate, layoutIssues, sectionRect, type Layout, type Machine } from './layoutRules';
 import { applyOverrides, type ScenarioT } from './scope';
-import { withCount } from './names';
+import { stripCount, withCount } from './names';
 
 export type Cell = [number, number];
-/** The player's changes to one Scenario: absolute machine counts per group, and station cells. */
-export type Edits = { counts: Record<string, number>; moves: Record<string, Cell> };
-export const NO_EDITS: Edits = { counts: {}, moves: {} };
+/** Quarter turns about the vertical axis. */
+export type Rot = 0 | 1 | 2 | 3;
+/** A station the player placed: one more machine of a type, on its own tile. */
+export type Added = { id: string; type: string; cell: Cell; rot: Rot };
+/**
+ * The player's changes to one Scenario (Information, saved per Scenario): absolute machine counts per group,
+ * station cells and quarter turns, and the stations the player placed.
+ */
+export type Edits = {
+  counts: Record<string, number>;
+  moves: Record<string, Cell>;
+  rots?: Record<string, Rot>;
+  added?: Added[];
+};
+export const NO_EDITS: Edits = { counts: {}, moves: {}, rots: {}, added: [] };
 export const MAX_COUNT = 99;
+/** A placement waiting for Accept or Reject: a new station of a type, or an existing one moved or turned. */
+export type Pending =
+  | { kind: 'new'; type: string; cell: Cell; rot: Rot }
+  | { kind: 'move'; id: string; cell: Cell; rot: Rot };
+/** The id a pending new station is checked under (never saved). */
+export const GHOST_ID = 'ghost';
 
-/** The count edits as Scenario overrides (applied after the Scenario's own). */
-export const editOverrides = (e: Edits): NonNullable<ScenarioT['overrides']> =>
-  Object.entries(e.counts).map(([component, value]) => ({ component, field: 'count', value }));
+/** Edits read from storage, with every field present. */
+export function normEdits(e: Partial<Edits> | null | undefined): Edits {
+  return {
+    counts: { ...(e?.counts ?? {}) },
+    moves: { ...(e?.moves ?? {}) },
+    rots: { ...(e?.rots ?? {}) },
+    added: (e?.added ?? []).map((a) => ({ ...a, cell: [a.cell[0], a.cell[1]] as Cell })),
+  };
+}
+const addedOf = (e: Partial<Edits>, type: string) =>
+  (e.added ?? []).filter((a) => a.type === type).length;
+
+/**
+ * The count edits as Scenario overrides (applied after the Scenario's own). A placed station adds one machine to
+ * its type's count, so throughput, quests and the Flame read one number. base gives a group's count before the
+ * player's edits (needed when the player placed a station but did not change the group).
+ */
+export function editOverrides(
+  e: Partial<Edits>,
+  base: (id: string) => number | undefined = () => undefined,
+): NonNullable<ScenarioT['overrides']> {
+  const ids = new Set([...Object.keys(e.counts ?? {}), ...(e.added ?? []).map((a) => a.type)]);
+  const out: NonNullable<ScenarioT['overrides']> = [];
+  for (const id of ids) {
+    const own = e.counts?.[id] ?? base(id);
+    if (own === undefined) continue;
+    out.push({ component: id, field: 'count', value: own + addedOf(e, id) });
+  }
+  return out;
+}
+
+/** The station turned to a quarter turn: an odd number of turns swaps its footprint. */
+export function rotated(m: Machine, rot: Rot): Machine {
+  const flip = Math.abs(rot - m.rot) % 2 === 1;
+  return { ...m, rot, size: flip ? [m.size[1], m.size[0]] : m.size };
+}
+
+/** The ids of placed stations of a type are type~1, type~2... */
+export function nextAddedId(e: Partial<Edits>, type: string) {
+  let n = 1;
+  while ((e.added ?? []).some((a) => a.id === type + '~' + n)) n++;
+  return type + '~' + n;
+}
+/** The edits after Accept. */
+export function withPending(e: Edits, p: Pending): Edits {
+  const n = normEdits(e);
+  if (p.kind === 'new')
+    return {
+      ...n,
+      added: [...n.added!, { id: nextAddedId(n, p.type), type: p.type, cell: p.cell, rot: p.rot }],
+    };
+  if (n.added!.some((a) => a.id === p.id))
+    return {
+      ...n,
+      added: n.added!.map((a) => (a.id === p.id ? { ...a, cell: p.cell, rot: p.rot } : a)),
+    };
+  return { ...n, moves: { ...n.moves, [p.id]: p.cell }, rots: { ...n.rots, [p.id]: p.rot } };
+}
+/** The edits without a placed station. */
+export function withoutAdded(e: Edits, id: string): Edits {
+  const n = normEdits(e);
+  return { ...n, added: n.added!.filter((a) => a.id !== id) };
+}
 
 const fp = (m: Pick<Machine, 'size'>, cell: Cell) => ({
   x0: cell[0],
@@ -30,9 +108,19 @@ const hits = (a: Rect, b: Rect) => a.x0 < b.x1 && b.x0 < a.x1 && a.z0 < b.z1 && 
 const strictlyIn = (x: number, z: number, r: Rect) => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1;
 
 /** Why a station cannot sit at a cell (null = it can): on the grid, wholly on one floor plane, no overlaps. */
-export function canPlace(L: Layout, id: string, cell: Cell): string | null {
-  const m = L.machines.find((x) => x.id === id);
-  if (!m) return 'Unknown station';
+export function canPlace(L: Layout, id: string, cell: Cell, rot?: Rot): string | null {
+  const m0 = L.machines.find((x) => x.id === id);
+  if (!m0) return 'Unknown station';
+  return fits(L, rot === undefined ? m0 : rotated(m0, rot), cell, id);
+}
+const planeOf = (L: Layout, f: Rect) =>
+  L.sections.find((s) => {
+    const r = sectionRect(s);
+    return f.x0 >= r.x0 && f.x1 <= r.x1 && f.z0 >= r.z0 && f.z1 <= r.z1;
+  });
+/** Why this machine (any, also one not on the plan yet) cannot sit at a cell; self is ignored in overlaps. */
+export function fits(L: Layout, m: Machine, cell: Cell, self: string): string | null {
+  const id = self;
   if (isGate(m)) return 'Ports stay in the wall';
   if (!cell.every(Number.isInteger)) return 'Off the grid';
   const f = fp(m, cell);
@@ -215,20 +303,31 @@ const passesThrough = (pts: Cell[], r: Rect) => {
 };
 
 export type MoveResult = { ok: true; layout: Layout } | { ok: false; reason: string };
+const newErrors = (before: Layout, after: Layout) => {
+  const had = new Set(
+    layoutIssues(before)
+      .filter((i) => i.level === 'error')
+      .map((i) => i.msg),
+  );
+  return layoutIssues(after).find((i) => i.level === 'error' && !had.has(i.msg));
+};
 /** Move a station to a cell: snapped to the grid, no overlaps, inside the walls; its belts are re-routed. */
 export function moveStation(L: Layout, id: string, cell: Cell): MoveResult {
-  const why = canPlace(L, id, cell);
+  return placeStation(L, id, cell);
+}
+/** Move and turn a station (rot = quarter turns; omitted keeps its turn). Its belts are re-routed. */
+export function placeStation(L: Layout, id: string, cell: Cell, rot?: Rot): MoveResult {
+  const m0 = L.machines.find((x) => x.id === id);
+  if (!m0) return { ok: false, reason: 'Unknown station' };
+  const m = rot === undefined ? m0 : rotated(m0, rot);
+  const why = fits(L, m, cell, id);
   if (why) return { ok: false, reason: why };
-  const m = L.machines.find((x) => x.id === id)!;
   const f = fp(m, cell);
-  const plane = L.sections.find((s) => {
-    const r = sectionRect(s);
-    return f.x0 >= r.x0 && f.x1 <= r.x1 && f.z0 >= r.z0 && f.z1 <= r.z1;
-  })!;
+  const plane = planeOf(L, f)!;
   const L2: Layout = {
     ...L,
     machines: L.machines.map((x) =>
-      x.id === id ? { ...x, cell: [cell[0], cell[1]], section: plane.id } : x,
+      x.id === id ? { ...m, cell: [cell[0], cell[1]], section: plane.id } : x,
     ),
   };
   const byId = (i: string) => L2.machines.find((x) => x.id === i)!;
@@ -245,14 +344,63 @@ export function moveStation(L: Layout, id: string, cell: Cell): MoveResult {
     routes.push({ ...r, pts });
   }
   const L3 = { ...L2, routes };
-  const before = new Set(
-    layoutIssues(L)
-      .filter((i) => i.level === 'error')
-      .map((i) => i.msg),
-  );
-  const bad = layoutIssues(L3).find((i) => i.level === 'error' && !before.has(i.msg));
+  const bad = newErrors(L, L3);
   return bad ? { ok: false, reason: bad.msg } : { ok: true, layout: L3 };
 }
+
+/**
+ * Place a new station of a type (one more machine of it) on a free tile. It is wired like its type: a belt
+ * from every station that feeds the type and to every station the type feeds, routed around the footprints.
+ */
+export function addStation(L: Layout, type: string, id: string, cell: Cell, rot: Rot): MoveResult {
+  const t = L.machines.find((x) => x.id === type);
+  if (!t) return { ok: false, reason: 'Unknown station type' };
+  if (L.machines.some((x) => x.id === id)) return { ok: false, reason: 'Duplicate station ' + id };
+  const m: Machine = { ...rotated(t, rot), id, name: stripCount(t.name) + ' (+1)' };
+  const why = fits(L, m, cell, id);
+  if (why) return { ok: false, reason: why };
+  const f = fp(m, cell);
+  const L2: Layout = {
+    ...L,
+    machines: [...L.machines, { ...m, cell: [cell[0], cell[1]], section: planeOf(L, f)!.id }],
+  };
+  const byId = (i: string) => L2.machines.find((x) => x.id === i)!;
+  const routes = [];
+  for (const r of L2.routes) {
+    if (!passesThrough(r.pts, f)) {
+      routes.push(r);
+      continue;
+    }
+    const pts = routeBelt(L2, byId(r.from), byId(r.to));
+    if (!pts) return { ok: false, reason: 'Blocks the belt to ' + byId(r.to).name };
+    routes.push({ ...r, pts });
+  }
+  for (const r of L.routes.filter((x) => x.from === type || x.to === type)) {
+    const from = r.from === type ? id : r.from,
+      to = r.to === type ? id : r.to;
+    const pts = routeBelt({ ...L2, routes }, byId(from), byId(to));
+    if (!pts) return { ok: false, reason: 'No belt path to ' + byId(from === id ? to : from).name };
+    routes.push({ ...r, from, to, pts });
+  }
+  const cables = [
+    ...L.cables,
+    ...L.cables
+      .filter((c) => c.from === type || c.to === type)
+      .map((c) => ({
+        ...c,
+        from: c.from === type ? id : c.from,
+        to: c.to === type ? id : c.to,
+      })),
+  ];
+  const L3 = { ...L2, routes, cables };
+  const bad = newErrors(L, L3);
+  return bad ? { ok: false, reason: bad.msg } : { ok: true, layout: L3 };
+}
+/** Check a pending placement against the plan as it is (the ghost is green when this is ok). */
+export const tryPending = (L: Layout, p: Pending): MoveResult =>
+  p.kind === 'new'
+    ? addStation(L, p.type, GHOST_ID, p.cell, p.rot)
+    : placeStation(L, p.id, p.cell, p.rot);
 
 const scaleRate = (rate: string, from: number, to: number) => {
   const x = /^([0-9.]+)\s*\/\s*s$/.exec(rate);
@@ -263,25 +411,45 @@ const scaleRate = (rate: string, from: number, to: number) => {
 export function layoutWith(
   model: Model,
   scenario: ScenarioT | undefined,
-  moves: Record<string, Cell> = {},
+  edits: Partial<Edits> = {},
 ): Layout {
   const eff = scenario ? applyOverrides(model, scenario) : model;
+  // The scenario's count already includes the placed stations; the group's own label shows the rest.
+  const ownCount = (id: string) => {
+    const c = eff.factory.components.find((x) => x.id === id)?.count;
+    return c === undefined ? undefined : c - addedOf(edits, id);
+  };
   let L: Layout = {
     ...model.layout,
     machines: model.layout.machines.map((m) => {
-      const c = eff.factory.components.find((x) => x.id === m.id);
       const c0 = model.factory.components.find((x) => x.id === m.id);
-      if (!c || c.count === undefined) return m;
+      const own = ownCount(m.id);
+      if (own === undefined) return m;
       return {
         ...m,
-        name: withCount(m.name, c.count),
-        rate: scaleRate(m.rate, c0?.count ?? c.count, c.count),
+        name: withCount(m.name, own),
+        rate: scaleRate(m.rate, c0?.count ?? own, own),
       };
     }),
   };
-  for (const [id, cell] of Object.entries(moves)) {
-    const r = moveStation(L, id, cell);
+  const e = normEdits(edits);
+  for (const id of new Set([...Object.keys(e.moves), ...Object.keys(e.rots!)])) {
+    const cur = L.machines.find((x) => x.id === id);
+    if (!cur) continue;
+    const r = placeStation(L, id, e.moves[id] ?? cur.cell, e.rots![id]);
     if (r.ok) L = r.layout;
+  }
+  for (const a of e.added!) {
+    const r = addStation(L, a.type, a.id, a.cell, a.rot);
+    if (!r.ok) continue;
+    const group = r.layout.machines.find((x) => x.id === a.type)!;
+    const own = ownCount(a.type);
+    L = {
+      ...r.layout,
+      machines: r.layout.machines.map((x) =>
+        x.id === a.id && own ? { ...x, rate: scaleRate(group.rate, own, 1) } : x,
+      ),
+    };
   }
   return L;
 }

@@ -23,7 +23,7 @@
   import { bootScenarioPage, backToScenarios } from './scope.svelte';
   import ScenarioPage from './ScenarioPage.svelte';
   import ScenarioQuests from './ScenarioQuests.svelte';
-  import BuildPanel from './BuildPanel.svelte';
+  import BuildPalette from './BuildPalette.svelte';
   import { ACTIVE } from '../../game/model/active';
   import { claimGoal, goalProgress, objectiveProgress } from '../../game/model/goals';
 
@@ -44,6 +44,9 @@
     checks = $state(false);
   const game = $derived(session.editorGame);
   const issues = $derived(gameIssues(game).length);
+  const gameOn = $derived(
+    scopeState.all.find((x) => x.id === scopeState.scenarioId)?.kind === 'game',
+  );
 
   // The main page of the app with factory3d on: the full-screen 3D scene (factory board or World map) with
   // the shared HUD. The running game feeds the HUD numbers; everything else in the old shell stays reachable
@@ -93,77 +96,102 @@
 </script>
 
 {#if scopeState.phase === 'play'}
-  <Factory3D start="floor" shell>
+  <Factory3D start="floor" shell speed={session.speed}>
+    {#snippet time(close: () => void)}
+      <div class="tspeed" role="group" aria-label="Simulation speed">
+        {#each [1, 2, 4] as s (s)}<button
+            class:on={session.speed === s}
+            aria-label="{s}× speed"
+            aria-pressed={session.speed === s}
+            onclick={() => {
+              session.speed = s;
+              close();
+            }}>{s}×</button
+          >{/each}
+      </div>
+      <button
+        class="tsave"
+        aria-label="Save factory"
+        title="Save factory"
+        data-testid="time-save"
+        onclick={() => {
+          session.save();
+          close();
+        }}><Save size={16} /> Save</button
+      >
+    {/snippet}
     {#snippet bottom()}
-      <nav class="dock" aria-label="Main navigation" data-testid="dock">
-        <button
-          aria-label="Open quest board"
-          title="Quests"
-          data-testid="dock-quests"
-          aria-expanded={scopeState.panel === 'quests'}
-          onclick={() => (scopeState.panel = scopeState.panel === 'quests' ? '' : 'quests')}
-          ><Flag size={20} /><span>Quests</span></button
-        >
-        <button
-          aria-label="Open Logic Lab"
-          title="Logic Lab"
-          onclick={() => (session.panel = 'lab')}
-          ><FlaskConical size={20} /><span>Discover</span></button
-        >
-        <button
-          aria-label="Open Insight Journal"
-          title="Insight Journal"
-          onclick={() => (session.panel = 'journal')}
-          ><BookOpen size={20} /><span>Journal</span>{#if game.state.journal.length}<i
-              >{game.state.journal.length}</i
-            >{/if}</button
-        >
-        <button
-          aria-label="Open field guide"
-          title="Field guide"
-          onclick={() => (session.panel = 'help')}
-          ><CircleHelp size={20} /><span>Guide</span></button
-        >
-        {#if wishes}<button aria-label="Make a Wish" title="Make a Wish" onclick={onwish}
-            ><Sparkles size={20} /><span>Wish</span></button
-          >{/if}
-        <span class="sep"></span>
-        <div class="speed" role="group" aria-label="Simulation speed">
-          {#each [1, 2, 4] as s (s)}<button
-              class:on={session.speed === s}
-              aria-label="{s}× speed"
-              aria-pressed={session.speed === s}
-              onclick={() => (session.speed = s)}>{s}×</button
-            >{/each}
-        </div>
-        <span class="sep"></span>
-        <button aria-label="Save factory" title="Save factory" onclick={() => session.save()}
-          ><Save size={20} /><span>Save</span></button
-        >
-        <div class="menu">
-          <button aria-expanded={files} aria-label="Factory menu" onclick={() => (files = !files)}
-            ><ChevronDown size={20} /><span>Factory</span></button
+      {#if scopeState.panel === 'build'}<BuildPalette />{/if}
+      <!-- In a game Scenario the dock is gone (more map): speed and Save sit in the time bar, Quests on the chip. -->
+      {#if !gameOn}<nav class="dock" aria-label="Main navigation" data-testid="dock">
+          <button
+            aria-label="Open quest board"
+            title="Quests"
+            data-testid="dock-quests"
+            aria-expanded={scopeState.panel === 'quests'}
+            onclick={() => (scopeState.panel = scopeState.panel === 'quests' ? '' : 'quests')}
+            ><Flag size={20} /><span>Quests</span></button
           >
-          {#if files}<div class="pop">
-              <button
-                onclick={() => {
-                  session.export();
-                  files = false;
-                }}><Download size={16} />Export save</button
-              ><button
-                onclick={() => {
-                  onimport();
-                  files = false;
-                }}><Upload size={16} />Import save</button
-              ><button
-                onclick={() => {
-                  onreset();
-                  files = false;
-                }}><RotateCcw size={16} />Start a new factory</button
-              >
-            </div>{/if}
-        </div>
-      </nav>
+          <button
+            aria-label="Open Logic Lab"
+            title="Logic Lab"
+            onclick={() => (session.panel = 'lab')}
+            ><FlaskConical size={20} /><span>Discover</span></button
+          >
+          <button
+            aria-label="Open Insight Journal"
+            title="Insight Journal"
+            onclick={() => (session.panel = 'journal')}
+            ><BookOpen size={20} /><span>Journal</span>{#if game.state.journal.length}<i
+                >{game.state.journal.length}</i
+              >{/if}</button
+          >
+          <button
+            aria-label="Open field guide"
+            title="Field guide"
+            onclick={() => (session.panel = 'help')}
+            ><CircleHelp size={20} /><span>Guide</span></button
+          >
+          {#if wishes}<button aria-label="Make a Wish" title="Make a Wish" onclick={onwish}
+              ><Sparkles size={20} /><span>Wish</span></button
+            >{/if}
+          <span class="sep"></span>
+          <div class="speed" role="group" aria-label="Simulation speed">
+            {#each [1, 2, 4] as s (s)}<button
+                class:on={session.speed === s}
+                aria-label="{s}× speed"
+                aria-pressed={session.speed === s}
+                onclick={() => (session.speed = s)}>{s}×</button
+              >{/each}
+          </div>
+          <span class="sep"></span>
+          <button aria-label="Save factory" title="Save factory" onclick={() => session.save()}
+            ><Save size={20} /><span>Save</span></button
+          >
+          <div class="menu">
+            <button aria-expanded={files} aria-label="Factory menu" onclick={() => (files = !files)}
+              ><ChevronDown size={20} /><span>Factory</span></button
+            >
+            {#if files}<div class="pop">
+                <button
+                  onclick={() => {
+                    session.export();
+                    files = false;
+                  }}><Download size={16} />Export save</button
+                ><button
+                  onclick={() => {
+                    onimport();
+                    files = false;
+                  }}><Upload size={16} />Import save</button
+                ><button
+                  onclick={() => {
+                    onreset();
+                    files = false;
+                  }}><RotateCcw size={16} />Start a new factory</button
+                >
+              </div>{/if}
+          </div>
+        </nav>{/if}
     {/snippet}
     {#snippet top()}
       <div class="checks">
@@ -183,7 +211,6 @@
         {session}
         onclose={() => (scopeState.panel = '')}
       />{/if}
-    {#if scopeState.panel === 'build'}<BuildPanel onclose={() => (scopeState.panel = '')} />{/if}
   </Factory3D>
 {:else}
   <ScenarioPage {session} />
@@ -335,5 +362,30 @@
       right: calc(100% + 8px);
       bottom: 0;
     }
+  }
+  .tspeed {
+    display: flex;
+    gap: 2px;
+  }
+  .tspeed button,
+  .tsave {
+    min-width: 30px;
+    height: 28px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  .tspeed button.on {
+    background: #ffe9b8;
+  }
+  .tsave {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 10px;
+    background: #f1eee3;
   }
 </style>

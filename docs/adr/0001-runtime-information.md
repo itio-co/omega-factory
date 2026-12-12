@@ -132,6 +132,13 @@ Decision (t151u): **Scenario = start state + its Quests (goals); the player ente
 - **The Tree is scoped to the view** (`scene/treeScope.ts`): the Floor Plan shows that plan only, a Place View that Place, the World map the world, each intersected with the active Scope. The System list offers only Systems wholly inside the view.
 - **A game Scenario stays on its one Floor Plan**: the Place View and World map buttons are not offered (Free play and non-game Views keep them).
 
+### Build mode: icons, a ghost, Accept or Reject (replaces the Build list)
+
+- **Palette**: Build shows one icon per station type of the pack (from the layout, generic) in a strip above the time button, with a count badge (machines for counted groups, stations otherwise) and Reset my changes. It never covers the map.
+- **Ghost**: dragging an icon onto the Floor Plan (touch or mouse pointer events) shows a translucent copy of the machine that snaps to the grid: green when it fits, red when it overlaps a station or leaves the floor planes (the reason is shown). The player drags it, turns it in quarter turns (the turn button or R), then Accept (off while red) or Reject. Nothing is written before Accept. In Build, tapping a station makes it a ghost the same way; Reject puts it back.
+- **Placement edits** (`placement.ts`, Information kept apart from the logic): `Edits` gains `rots` (quarter turns of existing stations) and `added` (placed stations: id `type~n`, type, cell, turn). A placed station counts as one more machine of its type (one count override = own count + placed ones), so throughput, quests and the Flame read one number; it is wired like its type (belts re-routed around footprints). Saved per Scenario in `omega.edits`; older saves load as is.
+- **Game chrome**: in a game Scenario the dock is gone (more map); Quests open from the Scenario chip row. The time bar is one button ("day · 1×") in every Scenario; it opens the time scales, the slider, the speed and Save, and closes on a choice or a tap outside.
+
 ## Open questions
 
 - Port type catalogue as a pack section (extensible) vs a closed enum.

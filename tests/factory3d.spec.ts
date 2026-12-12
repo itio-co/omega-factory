@@ -65,6 +65,7 @@ test('switch to the World map; chips, time bar and Tree groupings are shared', a
   await page.getByTestId('flow-energy').click();
   await expect(page.getByTestId('flow-energy')).toHaveAttribute('aria-pressed', 'false');
 
+  await page.getByTestId('time-menu').click();
   await page.getByTitle('Hour', { exact: true }).click();
   await expect(page.getByTestId('view-coord')).toContainText('x h');
 
@@ -99,8 +100,10 @@ test('movers show only at slow time; routes remain otherwise', async ({ page }) 
   await expect(scene.locator('canvas')).toBeVisible(SLOW);
   // Default time level is the day: routes only.
   await expect(scene).toHaveAttribute('data-movers', 'off');
+  await page.getByTestId('time-menu').click();
   await page.getByTitle('Second', { exact: true }).click();
   await expect(scene).toHaveAttribute('data-movers', 'on');
+  await page.getByTestId('time-menu').click();
   await page.getByTitle('Day', { exact: true }).click();
   await expect(scene).toHaveAttribute('data-movers', 'off');
   expect(errors).toEqual([]);
@@ -144,7 +147,7 @@ test('circuits game Scenario: loads its pack and opens its one Floor Plan', asyn
   await expect(page.getByTestId('flame')).toContainText('Utilization');
   await expect(page.getByTestId('scenario-chip')).toContainText('Circuits: balanced');
   // The Quests dock button shows only the active Scenario's quests.
-  await page.getByTestId('dock-quests').click();
+  await page.getByTestId('quests-chip').click();
   await expect(page.getByTestId('scenario-quests')).toContainText('Hold 240 circuits a minute');
   await page.getByRole('button', { name: 'Close Quests' }).click();
   page.once('dialog', (d) => d.accept());

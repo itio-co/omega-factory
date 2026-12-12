@@ -15,10 +15,13 @@ import {
   editOverrides,
   layoutWith,
   MAX_COUNT,
-  moveStation,
-  NO_EDITS,
+  normEdits,
+  tryPending,
+  withoutAdded,
+  withPending,
   type Cell,
   type Edits,
+  type Pending,
 } from '../../game/model/placement';
 
 const KEY = 'omega.scenarios';
@@ -37,7 +40,9 @@ class ScopeState {
   /** The active Quest (the entry the player chose). */
   questId = $state('');
   /** The player's changes in this Scenario: machine counts per group and station cells (saved per Scenario). */
-  edits = $state<Edits>({ counts: {}, moves: {} });
+  edits = $state<Edits>(normEdits({}));
+  /** The board registers how to start a ghost from the Build palette (a pointer that left a palette icon). */
+  beginGhost: ((type: string, e: PointerEvent | null) => void) | null = null;
   /** The one open panel next to the game: the Quests or the Build panel ('' = none). */
   panel = $state<'' | 'quests' | 'build'>('');
   /** The station the player tapped on the Floor Plan ('' = none). */
@@ -49,7 +54,12 @@ class ScopeState {
   keepView = false;
   /** Count edits as overrides, applied after the Scenario's own (goals and the Flame read them). */
   get playOverrides() {
-    return editOverrides(this.edits);
+    const sc = this.all.find((x) => x.id === this.scenarioId);
+    const own = sc && !this.ignoreOverrides ? applyOverrides(ACTIVE, sc) : ACTIVE;
+    return editOverrides(
+      this.edits,
+      (id) => own.factory.components.find((c) => c.id === id)?.count,
+    );
   }
   /** The active Scenario with the player's own count edits applied: what the line and the Flame compute from. */
   get effective(): ScenarioT | undefined {
@@ -114,7 +124,7 @@ class ScopeState {
   /** The Floor Plan the player sees: the model's layout with the effective counts and the saved moves. */
   async applyLayout() {
     const lay = await import('./scene/layout');
-    lay.setFactoryLayout(layoutWith(ACTIVE, this.effective, this.edits.moves));
+    lay.setFactoryLayout(layoutWith(ACTIVE, this.effective, this.edits));
   }
   private async changed() {
     this.keepView = true;
@@ -141,16 +151,29 @@ class ScopeState {
   }
   /** Move a station to a cell. Returns why it cannot, or null when it moved. */
   async moveTo(id: string, cell: Cell): Promise<string | null> {
-    const L = layoutWith(ACTIVE, this.effective, this.edits.moves);
-    const r = moveStation(L, id, cell);
+    const m = layoutWith(ACTIVE, this.effective, this.edits).machines.find((x) => x.id === id);
+    return this.place({ kind: 'move', id, cell, rot: m?.rot ?? 0 });
+  }
+  /** Accept a pending placement (a new station, or a station moved or turned). Returns why not, or null. */
+  async place(p: Pending): Promise<string | null> {
+    const r = tryPending(layoutWith(ACTIVE, this.effective, this.edits), p);
     if (!r.ok) return r.reason;
-    this.edits = { ...this.edits, moves: { ...this.edits.moves, [id]: cell } };
+    this.edits = withPending(this.edits, p);
     await this.changed();
     return null;
   }
+  /** Take a station the player placed off the plan again. */
+  async removeAdded(id: string) {
+    this.edits = withoutAdded(this.edits, id);
+    await this.changed();
+  }
+  /** Stations of a type on the plan: the type's own station plus the ones the player placed. */
+  stationsOf(type: string) {
+    return 1 + (this.edits.added ?? []).filter((a) => a.type === type).length;
+  }
   /** Drop the player's changes in this Scenario. */
   async resetEdits() {
-    this.edits = { counts: {}, moves: {} };
+    this.edits = normEdits({});
     await this.changed();
   }
   /** Load a pack on top of the bundled model ('' = back to the bundled model). */
@@ -223,11 +246,9 @@ function loadEdits(id: string): Edits {
   try {
     const all = JSON.parse(localStorage.getItem(EDITS) ?? '{}') as Record<string, Edits>;
     const e = all[editKey(id)];
-    return e
-      ? { counts: { ...e.counts }, moves: { ...e.moves } }
-      : { ...NO_EDITS, counts: {}, moves: {} };
+    return normEdits(e);
   } catch {
-    return { counts: {}, moves: {} };
+    return normEdits({});
   }
 }
 function saveEdits(id: string, e: Edits) {

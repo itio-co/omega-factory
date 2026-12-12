@@ -740,3 +740,66 @@
     background: #9a9a9a;
   }
 }
+/* Build: the floating Accept / Reject / Rotate bar next to a ghost (mounted on the page body). */
+.ghostbar {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 6px 20px rgba(40, 50, 30, 0.25);
+  font:
+    600 12px system-ui,
+    sans-serif;
+  color: #1d2330;
+}
+.ghostbar[hidden] {
+  display: none;
+}
+.ghostbar button {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: #f1eee3;
+  font:
+    700 16px system-ui,
+    sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ghostbar button[hidden] {
+  display: none;
+}
+.ghostbar .ok {
+  background: #3aa655;
+  color: #fff;
+}
+.ghostbar .ok:disabled {
+  background: #c9c9c0;
+  cursor: not-allowed;
+}
+.ghostbar .no {
+  background: #d0342c;
+  color: #fff;
+}
+.ghostbar .why {
+  max-width: 130px;
+  padding: 0 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #b3261e;
+  font-size: 11px;
+}
+.ghostbar .why:empty {
+  display: none;
+}
+.ghosting .tag {
+  pointer-events: none !important;
+}

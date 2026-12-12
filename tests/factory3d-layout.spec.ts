@@ -50,8 +50,7 @@ async function expectApart(page: Page, sels: string[], must: string[]) {
       expect(hit(found[i][1], found[j][1]), found[i][0] + ' overlaps ' + found[j][0]).toBe(false);
 }
 const CHROME = [
-  '[data-testid=dock]',
-  '.timebar',
+  '[data-testid=time-menu]',
   '.flowchips',
   '[data-testid=scenario-chip-row]',
   '[data-testid=model-checks]',
@@ -72,6 +71,8 @@ for (const vp of VIEWPORTS)
     async ({ page }) => {
       const errors = await start(page, 'circuits-cable-starved', vp);
       const flame = '[data-testid=flame]';
+      // A game Scenario has no dock (more map); Free play keeps it (below).
+      await expect(page.getByTestId('dock')).toHaveCount(0);
       // Flame open (a game Scenario opens it) with the checks shown.
       await expect(page.getByTestId('flame')).toBeVisible();
       await page.getByRole('button', { name: 'Model checks' }).click();
@@ -114,71 +115,161 @@ test('the Flame lead time works for the circuits pack, with no "load" message', 
   await expect(page.getByTestId('flame')).not.toContainText('load v8-line');
 });
 
-test('add a cable assembler in the cable-starved Scenario: 160 -> 240 a minute, the quest completes', async ({
+test('the time bar is one button: open it, pick a scale or a speed, it closes and the label follows', async ({
   page,
 }) => {
   const errors = await start(page, 'circuits-cable-starved');
-  await page.getByTestId('dock-quests').click();
-  await expect(page.getByTestId('quest-circuits-starved-restore')).toContainText('○');
-  await page.getByRole('button', { name: 'Close Quests' }).click();
-  await page.getByTestId('build-toggle').click();
-  await expect(page.getByTestId('build-count-cable')).toHaveText('2');
-  await page.getByTestId('build-add-cable').click();
-  await expect(page.getByTestId('build-count-cable')).toHaveText('3');
-  // The label, the Quests and the Flame follow the count.
-  await expect(page.locator('.labels .tag', { hasText: 'Cable assemblers (3)' })).toHaveCount(1);
-  await page.getByTestId('dock-quests').click();
-  await expect(page.getByTestId('quest-circuits-starved-restore')).toContainText('✓');
-  await page.getByRole('button', { name: 'Close Quests' }).click();
-  // Edits are saved with the Scenario and can be reset.
-  await page.getByTestId('build-toggle').click();
-  await page.getByTestId('build-remove-cable').click();
-  await expect(page.getByTestId('build-count-cable')).toHaveText('2');
-  await page.getByTestId('build-add-cable').click();
-  await page.getByTestId('build-reset').click();
-  await expect(page.getByTestId('build-count-cable')).toHaveText('2');
+  const btn = page.getByTestId('time-menu');
+  await expect(btn).toHaveText(/day\s·\s1×/);
+  await expect(page.getByTestId('time-pop')).toHaveCount(0);
+  await btn.click();
+  await expect(page.getByTestId('time-pop')).toBeVisible();
+  await expectApart(
+    page,
+    ['[data-testid=time-pop]', ...CHROME.slice(1)],
+    ['[data-testid=time-pop]'],
+  );
+  await page.getByTitle('Hour', { exact: true }).click();
+  await expect(page.getByTestId('time-pop')).toHaveCount(0);
+  await expect(btn).toHaveText(/h\s·\s1×/);
+  await btn.click();
+  await page.getByTestId('time-pop').getByRole('button', { name: '2× speed' }).click();
+  await expect(btn).toHaveText(/h\s·\s2×/);
+  await btn.click();
+  await expect(page.getByTestId('time-save')).toBeVisible();
+  // A tap outside closes it.
+  await page.getByTestId('scenario-chip-row').getByTestId('views-menu').click();
+  await expect(page.getByTestId('time-pop')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
-test('tap a station, then drag it: it moves on the grid and stays inside the walls', async ({
-  page,
-}) => {
-  const errors = await start(page, 'circuits-cable-starved');
-  const f3d = (fn: string, ...a: unknown[]) =>
-    page.evaluate(([f, args]) => (window as any).__f3d[f as string](...(args as unknown[])), [
-      fn,
-      a,
-    ] as const);
-  const before = (await f3d('cellOf', 'cable')) as [number, number];
-  const at = (await f3d('station', 'cable')) as { x: number; y: number };
-  await page.mouse.click(at.x, at.y);
-  await expect(page.locator('.sheet.open')).toBeVisible();
-  const to = (await f3d('cell', 0, 4)) as { x: number; y: number };
-  await page.mouse.move(at.x, at.y);
-  await page.mouse.down();
-  await page.mouse.move((at.x + to.x) / 2, (at.y + to.y) / 2, { steps: 6 });
-  await page.mouse.move(to.x, to.y, { steps: 6 });
-  await page.mouse.up();
-  await expect
-    .poll(async () => ((await f3d('cellOf', 'cable')) as [number, number])[1])
-    .toBeGreaterThan(before[1]);
-  // Dropped outside the floor (the shipping area or beyond the wall): refused, the station stays.
-  const now = (await f3d('cellOf', 'cable')) as [number, number];
-  const at2 = (await f3d('station', 'cable')) as { x: number; y: number };
-  const wall = (await f3d('cell', -30, 4)) as { x: number; y: number };
-  await page.mouse.move(at2.x, at2.y);
-  await page.mouse.down();
-  await page.mouse.move(wall.x, wall.y, { steps: 10 });
-  await page.mouse.up();
-  expect(await f3d('cellOf', 'cable')).toEqual(now);
-  expect(errors).toEqual([]);
+test.describe('Build: drag an icon onto the floor, a ghost, then Accept or Reject (touch)', () => {
+  test.use({ hasTouch: true });
+  for (const vp of [
+    { width: 360, height: 800 },
+    { width: 473, height: 1024 },
+  ])
+    test(
+      'place, turn, refuse, reject and accept at ' + vp.width + 'x' + vp.height,
+      async ({ page }) => {
+        const errors = await start(page, 'circuits-cable-starved', vp);
+        const cdp = await page.context().newCDPSession(page);
+        type Pt = { x: number; y: number };
+        const touch = (type: string, p?: Pt) =>
+          cdp.send('Input.dispatchTouchEvent', {
+            type: type as 'touchStart',
+            touchPoints: p ? [{ x: p.x, y: p.y }] : [],
+          });
+        const drag = async (a: Pt, b: Pt) => {
+          await touch('touchStart', a);
+          for (let i = 1; i <= 10; i++)
+            await touch('touchMove', {
+              x: a.x + ((b.x - a.x) * i) / 10,
+              y: a.y + ((b.y - a.y) * i) / 10,
+            });
+          await touch('touchEnd');
+          await page.waitForTimeout(400);
+        };
+        const tap = async (a: Pt) => {
+          await touch('touchStart', a);
+          await touch('touchEnd');
+          await page.waitForTimeout(400);
+        };
+        const f3d = <T>(fn: string, ...a: unknown[]) =>
+          page.evaluate(([f, args]) => (window as any).__f3d[f as string](...(args as unknown[])), [
+            fn,
+            a,
+          ] as const) as Promise<T>;
+        type G = {
+          kind: string;
+          cell: [number, number];
+          rot: number;
+          why: string | null;
+          at: Pt;
+        } | null;
+        const bar = page.getByTestId('ghost-bar');
+        const centre = async (id: string) => {
+          const b = (await page.getByTestId(id).boundingBox())!;
+          return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+        };
+        // The game Scenario has no dock: the quest is on the Scenario chip.
+        await expect(page.getByTestId('dock')).toHaveCount(0);
+        await page.getByTestId('quests-chip').click();
+        await expect(page.getByTestId('quest-circuits-starved-restore')).toContainText('○');
+        await page.getByRole('button', { name: 'Close Quests' }).click();
+        // Palette: a strip of icons above the time button, not over the map; the Flame closes.
+        await page.getByTestId('build-toggle').click();
+        await expect(page.getByTestId('build-palette')).toBeVisible();
+        await expect(page.getByTestId('flame')).toHaveCount(0);
+        await expect(page.getByTestId('palette-count-cable')).toHaveText('2');
+        await expectApart(
+          page,
+          [...CHROME, '[data-testid=build-palette]'],
+          ['[data-testid=time-menu]', '[data-testid=build-palette]'],
+        );
+        const before = await f3d<string[]>('ids');
+        // Drag the cable assembler icon onto a free tile: a green ghost, Accept on.
+        await drag(await centre('palette-cable'), await f3d<Pt>('cell', 0, 4));
+        let g = await f3d<G>('ghost');
+        expect(g?.kind).toBe('new');
+        await expect(bar).toHaveAttribute('data-state', 'valid');
+        await expect(page.getByTestId('ghost-accept')).toBeEnabled();
+        // Turn it: the button, then R.
+        const r0 = g!.rot;
+        await page.getByTestId('ghost-rotate').click();
+        expect((await f3d<G>('ghost'))!.rot).toBe((r0 + 1) % 4);
+        await page.keyboard.press('r');
+        expect((await f3d<G>('ghost'))!.rot).toBe((r0 + 2) % 4);
+        // Onto another station: red, Accept off, with the reason.
+        g = await f3d<G>('ghost');
+        await drag(g!.at, await f3d<Pt>('station', 'circuit'));
+        await expect(bar).toHaveAttribute('data-state', 'invalid');
+        await expect(page.getByTestId('ghost-accept')).toBeDisabled();
+        await expect(page.getByTestId('ghost-why')).toContainText('Occupied');
+        // Reject: nothing changed.
+        await page.getByTestId('ghost-reject').click();
+        expect(await f3d<G>('ghost')).toBeNull();
+        expect(await f3d<string[]>('ids')).toEqual(before);
+        await expect(page.getByTestId('palette-count-cable')).toHaveText('2');
+        // Again, and Accept: a new station; 160 -> 240 a minute; the quest completes.
+        await drag(await centre('palette-cable'), await f3d<Pt>('cell', 0, 4));
+        await expect(bar).toHaveAttribute('data-state', 'valid');
+        await page.getByTestId('ghost-accept').click();
+        await expect.poll(() => f3d<string[]>('ids')).toContain('cable~1');
+        await expect(page.getByTestId('palette-count-cable')).toHaveText('3');
+        await expect(
+          page.locator('.labels .tag', { hasText: 'Cable assemblers (+1)' }),
+        ).toHaveCount(1);
+        await page.getByTestId('quests-chip').click();
+        const quest = page.getByTestId('quest-circuits-starved-restore');
+        await expect(quest).toContainText('✓');
+        await expect(quest).not.toContainText('/ 240');
+        await page.getByRole('button', { name: 'Close Quests' }).click();
+        // Move an existing station, then Reject: it is back where it was.
+        await page.getByTestId('build-toggle').click();
+        const cell = await f3d<[number, number]>('cellOf', 'circuit');
+        await tap(await f3d<Pt>('station', 'circuit'));
+        g = await f3d<G>('ghost');
+        expect(g?.kind).toBe('move');
+        await drag(g!.at, await f3d<Pt>('cell', 4, -4));
+        expect((await f3d<G>('ghost'))!.cell).not.toEqual(cell);
+        await page.getByTestId('ghost-reject').click();
+        expect(await f3d<[number, number]>('cellOf', 'circuit')).toEqual(cell);
+        // Reset my changes takes the placed station off again.
+        await page.getByTestId('build-reset').click();
+        await expect(page.getByTestId('palette-count-cable')).toHaveText('2');
+        await expect.poll(() => f3d<string[]>('ids')).not.toContain('cable~1');
+        expect(errors).toEqual([]);
+      },
+    );
 });
 
-test('Free play keeps the Place View and World map; a game Scenario hides them', async ({
+test('Free play keeps the dock, Place View and World map; a game Scenario hides them', async ({
   page,
 }) => {
   await start(page, 'none');
   const scene = page.getByTestId('factory3d');
+  await expect(page.getByTestId('dock')).toBeVisible();
   await expect(scene.getByRole('link', { name: 'World map' })).toBeVisible();
   await expect(scene.getByRole('link', { name: 'Place View', exact: true })).toBeVisible();
   page.once('dialog', (d) => d.accept());
@@ -187,6 +278,7 @@ test('Free play keeps the Place View and World map; a game Scenario hides them',
   await page.getByTestId('scenario-start').click();
   await expect(scene.locator('canvas')).toBeVisible(SLOW);
   await expect(scene.getByRole('link', { name: 'Floor plan' })).toBeVisible();
+  await expect(page.getByTestId('dock')).toHaveCount(0);
   await expect(scene.getByRole('link', { name: 'World map' })).toHaveCount(0);
   await expect(scene.getByRole('link', { name: 'Place View', exact: true })).toHaveCount(0);
 });

@@ -17,6 +17,8 @@
     children,
     top,
     bottom,
+    time,
+    speed,
   }: {
     onclose?: () => void;
     start?: ViewMode;
@@ -26,6 +28,10 @@
     top?: import('svelte').Snippet;
     /** The dock, stacked above the time bar. */
     bottom?: import('svelte').Snippet;
+    /** Controls inside the time bar (speed and Save in a game Scenario). */
+    time?: import('svelte').Snippet<[() => void]>;
+    /** Simulation speed shown on the time button. */
+    speed?: number;
   } = $props();
   let bottomEl: HTMLDivElement | undefined = $state();
   let topEl: HTMLDivElement | undefined = $state();
@@ -150,7 +156,7 @@
       <FlowChips />{@render top?.()}<ScopeBar />
     </div>
     <div class="bottomstack" data-testid="bottomstack" bind:this={bottomEl}>
-      {#if scopeState.flame}<FlameView />{/if}{@render bottom?.()}<TimeBar />
+      {#if scopeState.flame}<FlameView />{/if}{@render bottom?.()}<TimeBar extra={time} {speed} />
     </div>
     {@render children?.()}
   </div>

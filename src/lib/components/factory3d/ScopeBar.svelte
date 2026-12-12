@@ -19,7 +19,16 @@
       s.closeTree?.();
       s.closeSheet?.();
     }
+    if (!s.flame && s.panel === 'build') s.panel = '';
     s.flame = !s.flame;
+  }
+  function build() {
+    if (s.panel !== 'build') {
+      s.flame = false;
+      s.closeTree?.();
+      s.closeSheet?.();
+    }
+    s.panel = s.panel === 'build' ? '' : 'build';
   }
 </script>
 
@@ -45,7 +54,14 @@
         class:on={s.panel === 'build'}
         aria-pressed={s.panel === 'build'}
         data-testid="build-toggle"
-        onclick={() => (s.panel = s.panel === 'build' ? '' : 'build')}>Build</button
+        onclick={build}>Build</button
+      >{/if}
+    {#if active?.kind === 'game'}<button
+        class="chip"
+        class:on={s.panel === 'quests'}
+        aria-pressed={s.panel === 'quests'}
+        data-testid="quests-chip"
+        onclick={() => (s.panel = s.panel === 'quests' ? '' : 'quests')}>Quests</button
       >{/if}
     <button
       class="chip"

@@ -6,7 +6,22 @@ import { layoutIssues } from './layoutRules';
 import { load } from './load';
 import { applyOverrides } from './scope';
 import { steadyState } from './line';
-import { canPlace, editOverrides, layoutWith, moveStation, nearestFree } from './placement';
+import {
+  addStation,
+  canPlace,
+  editOverrides,
+  GHOST_ID,
+  layoutWith,
+  moveStation,
+  nearestFree,
+  normEdits,
+  placeStation,
+  rotated,
+  tryPending,
+  withoutAdded,
+  withPending,
+  type Edits,
+} from './placement';
 import { stripCount, withCount } from './names';
 import pack from '../packs/electronic-circuits.yaml?raw';
 
@@ -96,9 +111,99 @@ describe('moving a station', () => {
     expect(nearestFree(L, 'cable', [3, -1])).not.toBeNull();
   });
   it('layoutWith applies the saved moves on top of the counts', () => {
-    const lay = layoutWith(m, starved, { cable: [-1, 3] });
+    const lay = layoutWith(m, starved, { moves: { cable: [-1, 3] } });
     expect(lay.machines.find((x) => x.id === 'cable')!.cell).toEqual([-1, 3]);
     expect(lay.machines.find((x) => x.id === 'cable')!.name).toBe('Cable assemblers (2)');
     expect(errors(lay)).toEqual([]);
+  });
+});
+
+describe('placing a new station (ghost, Accept, Reject)', () => {
+  const L = layoutWith(m, starved);
+  const base = (id: string) =>
+    applyOverrides(m, starved).factory.components.find((c) => c.id === id)?.count;
+  it('a free tile takes one more cable assembler, wired like its type', () => {
+    const r = addStation(L, 'cable', 'cable~1', [-1, 3], 0);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const n = r.layout.machines.find((x) => x.id === 'cable~1')!;
+    expect(n.section).toBe('assembly');
+    expect(n.name).toBe('Cable assemblers (+1)');
+    expect(r.layout.routes.some((b) => b.from === 'copper-furnace' && b.to === 'cable~1')).toBe(
+      true,
+    );
+    expect(r.layout.routes.some((b) => b.from === 'cable~1' && b.to === 'circuit')).toBe(true);
+    expect(errors(r.layout)).toEqual([]);
+  });
+  it('refuses a tile taken by another station or off the floor, and the wall ports', () => {
+    expect(tryPending(L, { kind: 'new', type: 'cable', cell: [3, -1], rot: 0 })).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/Occupied by Circuit/),
+    });
+    expect(tryPending(L, { kind: 'new', type: 'cable', cell: [-30, 0], rot: 0 })).toMatchObject({
+      ok: false,
+      reason: 'Outside the floor planes',
+    });
+    expect(addStation(L, 'in', 'in~1', [-1, 3], 0).ok).toBe(false);
+    expect(tryPending(L, { kind: 'new', type: 'cable', cell: [-1, 3], rot: 1 }).ok).toBe(true);
+    expect(GHOST_ID).toBe('ghost');
+  });
+  it('Accept adds it to the edits: 160 -> 240 a minute and the quest completes', () => {
+    const e = withPending(normEdits({}), { kind: 'new', type: 'cable', cell: [-1, 3], rot: 1 });
+    expect(e.added).toEqual([{ id: 'cable~1', type: 'cable', cell: [-1, 3], rot: 1 }]);
+    const ov = editOverrides(e, base);
+    expect(ov).toEqual([{ component: 'cable', field: 'count', value: 3 }]);
+    const play = { ...starved, overrides: [...starved.overrides!, ...ov] };
+    expect(steadyState(m, play).outputPerMinute).toBeCloseTo(240, 6);
+    expect(
+      goalProgress(starved.quests![0], { model: m, scenario: starved, overrides: ov }).complete,
+    ).toBe(true);
+    const lay = layoutWith(m, play, e);
+    expect(lay.machines.find((x) => x.id === 'cable')!.name).toBe('Cable assemblers (2)');
+    expect(lay.machines.find((x) => x.id === 'cable~1')!.rot).toBe(1);
+    expect(lay.machines.find((x) => x.id === 'cable~1')!.rate).toBe('4/s');
+    const names = lay.machines.map((x) => x.name);
+    expect(new Set(names).size).toBe(names.length);
+    expect(errors(lay)).toEqual([]);
+    // A second one gets its own id; removing one takes it off again.
+    const e2 = withPending(e, { kind: 'new', type: 'cable', cell: [-1, -5], rot: 0 });
+    expect(e2.added!.map((a) => a.id)).toEqual(['cable~1', 'cable~2']);
+    expect(withoutAdded(e2, 'cable~1').added!.map((a) => a.id)).toEqual(['cable~2']);
+  });
+  it('Reject leaves the edits as they were (nothing is written before Accept)', () => {
+    const e: Edits = normEdits({ counts: { cable: 2 } });
+    const before = JSON.stringify(e);
+    tryPending(L, { kind: 'new', type: 'cable', cell: [-1, 3], rot: 0 });
+    expect(JSON.stringify(e)).toBe(before);
+  });
+});
+
+describe('turning a station', () => {
+  it('an odd number of quarter turns swaps the footprint', () => {
+    const gate = { ...m.layout.machines.find((x) => x.id === 'in')!, rot: 0 as const };
+    expect(rotated(gate, 1).size).toEqual([gate.size[1], gate.size[0]]);
+    expect(rotated(gate, 2).size).toEqual(gate.size);
+    expect(rotated(rotated(gate, 1), 2).size).toEqual(gate.size);
+  });
+  it('move and turn are saved together, and a placed station can be moved again', () => {
+    const r = placeStation(m.layout, 'cable', [-1, 3], 3);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.layout.machines.find((x) => x.id === 'cable')!.rot).toBe(3);
+    let e = withPending(normEdits({}), { kind: 'move', id: 'cable', cell: [-1, 3], rot: 2 });
+    expect(e.moves).toEqual({ cable: [-1, 3] });
+    expect(e.rots).toEqual({ cable: 2 });
+    const lay = layoutWith(m, starved, e);
+    expect(lay.machines.find((x) => x.id === 'cable')).toMatchObject({ cell: [-1, 3], rot: 2 });
+    e = withPending(e, { kind: 'new', type: 'circuit', cell: [3, 3], rot: 0 });
+    e = withPending(e, { kind: 'move', id: 'circuit~1', cell: [3, -5], rot: 1 });
+    expect(e.added).toEqual([{ id: 'circuit~1', type: 'circuit', cell: [3, -5], rot: 1 }]);
+  });
+  it('old saves without turns or placed stations still load', () => {
+    expect(normEdits({ counts: { cable: 3 }, moves: {} } as Edits)).toEqual({
+      counts: { cable: 3 },
+      moves: {},
+      rots: {},
+      added: [],
+    });
   });
 });
