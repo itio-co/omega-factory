@@ -19,8 +19,8 @@ const MACHINES: Machine[] = [
     id: 'sup',
     kind: 'supplier',
     name: 'Ore supplier',
-    x: -9.2,
-    z: -3.4,
+    x: -10.6,
+    z: 0,
     input: null,
     output: 'ore',
     rate: '2.4/s',
@@ -30,8 +30,8 @@ const MACHINES: Machine[] = [
     id: 'in',
     kind: 'import',
     name: 'Inlet',
-    x: -5.4,
-    z: -3.4,
+    x: -8.0,
+    z: 0,
     input: 'ore',
     output: 'ore',
     rate: '2.4/s',
@@ -41,8 +41,8 @@ const MACHINES: Machine[] = [
     id: 'sm',
     kind: 'smelter',
     name: 'Smelter',
-    x: -1.2,
-    z: -3.4,
+    x: -3.8,
+    z: -2.9,
     input: 'ore',
     output: 'ingot',
     rate: '1.2/s',
@@ -52,8 +52,8 @@ const MACHINES: Machine[] = [
     id: 'pr',
     kind: 'press',
     name: 'Press',
-    x: 3.4,
-    z: -3.4,
+    x: -0.2,
+    z: 2.9,
     input: 'ingot',
     output: 'plate',
     rate: '1.1/s',
@@ -63,8 +63,8 @@ const MACHINES: Machine[] = [
     id: 'as',
     kind: 'assembler',
     name: 'Assembler',
-    x: 7.6,
-    z: 0.6,
+    x: 3.8,
+    z: -0.4,
     input: 'plate',
     output: 'frame',
     rate: '0.5/s',
@@ -74,8 +74,8 @@ const MACHINES: Machine[] = [
     id: 'out',
     kind: 'export',
     name: 'Outlet',
-    x: 2.6,
-    z: 4.0,
+    x: 8.0,
+    z: 0,
     input: 'frame',
     output: 'frame',
     rate: '0.5/s',
@@ -85,8 +85,8 @@ const MACHINES: Machine[] = [
     id: 'cu',
     kind: 'customer',
     name: 'Customer',
-    x: -3.6,
-    z: 4.0,
+    x: 10.6,
+    z: 0,
     input: 'frame',
     output: null,
     rate: '0.5/s',
@@ -96,6 +96,7 @@ const MACHINES: Machine[] = [
 const ROUTES: [string, string, string][] = [
   ['sup', 'in', 'ore'],
   ['in', 'sm', 'ore'],
+  ['in', 'pr', 'ore'],
   ['sm', 'pr', 'ingot'],
   ['pr', 'as', 'plate'],
   ['as', 'out', 'frame'],
@@ -226,7 +227,6 @@ function decor(p: Palette, root: THREE.Group) {
     [-9.4, 5.9, 0.75],
     [10.6, -5.6, 0.9],
     [10.4, 5.4, 1.1],
-    [-10.8, -0.6, 0.7],
   ];
   for (const [x, z, s] of trees) {
     root.add(part(G.cyl(0.12, 0.16, 0.7), p.mat('trunk'), x, 0.35 * s, z));
@@ -235,12 +235,86 @@ function decor(p: Palette, root: THREE.Group) {
     root.add(crown);
   }
   const crates: [number, number][] = [
-    [6.2, -5.8],
-    [6.9, -5.6],
-    [6.5, -5.0],
+    [5.2, 4.0],
+    [5.9, 3.8],
+    [5.5, 3.3],
   ];
   for (const [x, z] of crates)
     root.add(part(G.rbox(0.55, 0.55, 0.55, 0.08), p.mat('a3'), x, 0.28, z));
+}
+
+/**
+ * Closed factory enclosure: a low wall on all four sides with exactly two openings.
+ * The inlet (left side) is where raw materials enter; the outlet (right side) is
+ * where finished goods leave. Gates sit in the openings.
+ */
+const BOUND = { hx: 8.0, hz: 6.0 };
+const GATE_W = 2.6;
+function enclosure(p: Palette, root: THREE.Group) {
+  const H = 0.8,
+    T = 0.32,
+    { hx, hz } = BOUND,
+    g = GATE_W / 2;
+  const wall = (x: number, z: number, len: number, alongX: boolean) => {
+    if (len <= 0.01) return;
+    root.add(
+      part(
+        alongX ? G.rbox(len, H, T, 0.12) : G.rbox(T, H, len, 0.12),
+        p.mat('light'),
+        x,
+        H / 2 + 0.08,
+        z,
+      ),
+    );
+    root.add(
+      part(
+        alongX ? G.rbox(len, 0.12, T + 0.08, 0.05) : G.rbox(T + 0.08, 0.12, len, 0.05),
+        p.mat('a1'),
+        x,
+        H + 0.13,
+        z,
+        false,
+      ),
+    );
+  };
+  // Top and bottom sides (along x) are solid.
+  wall(0, -hz, hx * 2 + T, true);
+  wall(0, hz, hx * 2 + T, true);
+  // Left side (x = -hx) has the inlet opening; right side (x = hx) has the outlet opening.
+  for (const x of [-hx, hx]) {
+    wall(x, (-hz - g) / 2, hz - g, false);
+    wall(x, (hz + g) / 2, hz - g, false);
+  }
+  // Corner posts and gate posts.
+  for (const [x, z] of [
+    [-hx, -hz],
+    [-hx, hz],
+    [hx, -hz],
+    [hx, hz],
+    [-hx, -g],
+    [-hx, g],
+    [hx, -g],
+    [hx, g],
+  ])
+    root.add(part(G.rbox(0.56, H + 0.5, 0.56, 0.14), p.mat('dark'), x, (H + 0.5) / 2 + 0.08, z));
+  // Direction arrows on the ground: inward at the inlet, outward at the outlet.
+  const arrow = (x: number, sign: number, role: string) => {
+    const a = part(
+      G.cone(0.32, 0.6),
+      p.mat(role, { emissive: role, intensity: 0.4 }),
+      x,
+      0.16,
+      0,
+      false,
+    );
+    a.rotation.z = -sign * (Math.PI / 2);
+    root.add(a);
+  };
+  arrow(-hx - 1.25, 1, 'a2');
+  arrow(hx + 1.25, 1, 'accent');
+  // Floor pads inside each gate.
+  root.add(part(G.rbox(1.4, 0.04, GATE_W - 0.4, 0.02), p.mat('a2'), -hx + 0.9, 0.1, 0, false));
+  root.add(part(G.rbox(1.4, 0.04, GATE_W - 0.4, 0.02), p.mat('accent'), hx - 0.9, 0.1, 0, false));
 }
 
 export function startBoard(container: HTMLElement) {
@@ -259,6 +333,7 @@ export function startBoard(container: HTMLElement) {
     root.add(line);
   }
   decor(p, root);
+  enclosure(p, root);
   stage.setExtent(25, 15);
 
   const ring = part(
@@ -277,6 +352,7 @@ export function startBoard(container: HTMLElement) {
   MACHINES.forEach((m, i) => {
     const b = machine(m.kind, p);
     b.group.position.set(m.x, 0, m.z);
+    if (m.kind === 'import' || m.kind === 'export') b.group.rotation.y = Math.PI / 2;
     b.group.userData.pick = { type: 'machine', id: m.id };
     b.group.scale.setScalar(reduced ? 1 : 0.001);
     root.add(b.group);
@@ -301,8 +377,9 @@ export function startBoard(container: HTMLElement) {
     const from = new THREE.Vector3(A.x, 0.32, A.z),
       to = new THREE.Vector3(B.x, 0.32, B.z);
     const dir = to.clone().sub(from).setY(0).normalize();
-    from.addScaledVector(dir, 1.35);
-    to.addScaledVector(dir, -1.35);
+    // Routes start/end at a gate's centre, so they pass through the opening, not the wall.
+    from.addScaledVector(dir, a === 'in' || a === 'out' ? 0 : 1.35);
+    to.addScaledVector(dir, b === 'in' || b === 'out' ? 0 : -1.35);
     const lift = new THREE.Vector3(0, 0.55, 0);
     const curve = new THREE.CubicBezierCurve3(
       from,
