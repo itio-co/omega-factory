@@ -15,12 +15,22 @@ describe('loadFeatures', () => {
 
   it('reads maximizeOnLaunch independently, default off', async () => {
     expect(await loadFeatures(respond({ features: { maximizeOnLaunch: true } }), {})).toEqual({
-      wishes: false,
+      ...ALL_OFF,
       maximizeOnLaunch: true,
     });
     expect(await loadFeatures(respond({ features: { maximizeOnLaunch: 'true' } }), {})).toEqual(
       ALL_OFF,
     );
+    expect(await loadFeatures(respond('Not found', 404), {})).toEqual(ALL_OFF);
+  });
+
+  it('reads factory3d independently, default off', async () => {
+    expect(ALL_OFF.factory3d).toBe(false);
+    expect(await loadFeatures(respond({ features: { factory3d: true } }), {})).toEqual({
+      ...ALL_OFF,
+      factory3d: true,
+    });
+    expect(await loadFeatures(respond({ features: { factory3d: 1 } }), {})).toEqual(ALL_OFF);
     expect(await loadFeatures(respond('Not found', 404), {})).toEqual(ALL_OFF);
   });
 
@@ -70,6 +80,11 @@ describe('devOverrides', () => {
       maximizeOnLaunch: true,
     });
     expect(devOverrides({ DEV: false, VITE_FEATURE_MAXIMIZE_ON_LAUNCH: '1' })).toEqual({});
+  });
+
+  it('honours VITE_FEATURE_FACTORY3D only on the dev server', () => {
+    expect(devOverrides({ DEV: true, VITE_FEATURE_FACTORY3D: '1' })).toEqual({ factory3d: true });
+    expect(devOverrides({ DEV: false, VITE_FEATURE_FACTORY3D: '1' })).toEqual({});
   });
 
   it('ignores the override in production builds, so config.json stays the off switch', () => {

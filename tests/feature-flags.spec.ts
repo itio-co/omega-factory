@@ -13,7 +13,7 @@ test('Wish UI is hidden with the shipped config.json (all features off)', async 
   const config = page.waitForResponse('**/config.json');
   await enterFactory(page, config);
   expect(await (await config).json()).toEqual({
-    features: { wishes: false, maximizeOnLaunch: false },
+    features: { wishes: false, maximizeOnLaunch: false, factory3d: false },
   });
   await expect(wishButton(page)).toHaveCount(0);
   await expect(page.getByRole('dialog', { name: 'Make a Wish' })).toHaveCount(0);
