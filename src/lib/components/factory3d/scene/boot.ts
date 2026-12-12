@@ -1,9 +1,9 @@
-import { setFactoryLayout } from '../layout';
-import { setWorldRoutes } from '../routes';
-import { setWorld } from '../worldData';
-import { setActive } from './active';
-import { DEFAULT_SOURCES } from './default';
-import { formatIssue, load, type Issue } from './load';
+import { setFactoryLayout } from './layout';
+import { setWorldRoutes } from './routes';
+import { setWorld } from './worldData';
+import { setActive } from '../../../game/model/active';
+import { DEFAULT_SOURCES } from '../../../game/model/default';
+import { formatIssue, load, type Issue } from '../../../game/model/load';
 
 /**
  * Before a scene starts: ?yaml=<url> loads another YAML file on top of the bundled ones (its sections replace

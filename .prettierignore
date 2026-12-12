@@ -7,7 +7,7 @@ package-lock.json
 
 .kido/brains
 
-demo/public/data
+public/geo
 
 # hand-formatted model data (compact flow maps)
 src/lib/game/packs/*.yaml
