@@ -37,7 +37,7 @@ function roadSpur(p: Palette, add: Add, x: number, z0: number, z1: number) {
  * A simple 3D site block, nose along +z (towards the port): slab and yard, the walled factory with its
  * Unload Port (west) and Load Port (east), crates in the yard, and a road and a rail spur running to the port.
  */
-export function buildSite(type: 'factory' | 'supplier' | 'market', p: Palette): THREE.Group {
+export function buildSite(type: string, p: Palette): THREE.Group {
   const g = new THREE.Group();
   const add: Add = (o) => g.add(o);
   add(part(G.rbox(SITE_UNITS, 0.2, SITE_UNITS, 0.06), p.mat('slabSide'), 0, 0.1, 0, false));

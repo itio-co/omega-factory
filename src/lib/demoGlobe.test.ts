@@ -251,11 +251,26 @@ describe('globe smoke test', () => {
     g.updateNodes();
     expect(g.nodes.find((n: any) => n.def.id === 'f1').site.visible).toBe(true);
     expect(g.nodes.find((n: any) => n.def.id === 'f1').root.visible).toBe(false);
-    // tapping a country or node goes one level in
+    // a Place is the leaf of the map: selecting one with an inside view leaves the map for its board
+    const { setNavHook } = await import('../../demo/core');
+    const navs: string[] = [];
+    setNavHook((u) => void navs.push(u));
+    g.selectNode('f1');
+    expect(navs.at(-1)).toMatch(/^\.\/place\.html\?.*site=f1/);
+    // a Place without an inside view stays on the map and zooms one level in
     g.cam.dist = g.tDist = g.levelDist(1);
     g.level = 1;
-    g.selectNode('f1');
+    const plain = g.nodes.find((n: any) => n.def.id !== 'f1').def.id;
+    g.selectNode(plain);
+    expect(navs).toHaveLength(1);
     expect(g.tw.to.dist).toBeCloseTo(g.levelDist(2), 5);
+    // nothing below a Place on the map's tree
+    const below = (n: any): number =>
+      n.kind === 'site'
+        ? n.children.length
+        : n.children.reduce((s: number, c: any) => s + below(c), 0);
+    expect(below(g.tree)).toBe(0);
+    setNavHook(null);
     g.tw = null;
     g.setTheme('diorama');
     await step(5);

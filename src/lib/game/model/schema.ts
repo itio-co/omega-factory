@@ -284,10 +284,22 @@ export const Place = z
     city: z.string(),
   })
   .strict();
+/**
+ * A kind of Place, the leaf of the World map hierarchy (World, region, area, Place). Defined in YAML; `inside: board`
+ * means selecting such a Place leaves the map and opens its inside view (the factory board).
+ */
+export const PlaceKind = z
+  .object({
+    id,
+    name: z.string(),
+    inside: z.enum(['board', 'none']).default('none'),
+  })
+  .strict();
 export const Site = z
   .object({
     id,
-    type: z.enum(['factory', 'supplier', 'market']),
+    /** A place kind id from world.placeKinds. */
+    type: id,
     name: z.string(),
     lon: z.number().min(-180).max(180),
     lat: z.number().min(-90).max(90),
@@ -331,6 +343,7 @@ export const Leg = z
 export const Route = z.object({ id: z.string(), from: id, legs: z.array(Leg).min(1) }).strict();
 export const World = z
   .object({
+    placeKinds: z.array(PlaceKind).default([]),
     sites: z.array(Site).min(1),
     flows: z.array(WorldFlow),
     hubs: z.array(Hub).default([]),

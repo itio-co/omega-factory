@@ -19,6 +19,10 @@
 .f3d * {
   box-sizing: border-box;
 }
+/* Main page of the app (below the app's own dialogs, which sit at z-index 40). */
+.f3d.shell {
+  z-index: 30;
+}
 .f3d {
   position: fixed;
   inset: 0;

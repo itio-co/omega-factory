@@ -11,7 +11,7 @@ export const LEVELS: LevelDef[] = [
   { id: 3, key: 'country', name: 'Country', max: 0.6, snap: 0.38 },
   { id: 4, key: 'region', name: 'Region', max: 0.22, snap: 0.13 },
   { id: 5, key: 'city', name: 'City', max: 0.07, snap: 0.04 },
-  { id: 6, key: 'site', name: 'Site', max: 0.02, snap: 0.0075 },
+  { id: 6, key: 'place', name: 'Place', max: 0.02, snap: 0.0075 },
 ];
 export const MIN_ALT = 0.005;
 export const MAX_ALT = 2.8;
@@ -38,7 +38,7 @@ export function nearestLevel(alt: number): LevelId {
 export const snapAlt = (id: LevelId) => LEVELS[id - 1].snap;
 export const clampLevel = (n: number): LevelId =>
   Math.max(1, Math.min(6, Math.round(n))) as LevelId;
-/** One level in (never past the site level). */
+/** One level in (never past the Place level: the map ends at a Place). */
 export const levelIn = (id: LevelId): LevelId => clampLevel(id + 1);
 export const levelOut = (id: LevelId): LevelId => clampLevel(id - 1);
 /** Fraction 0..1 of the way through the level band (0 = top of the band). Handy for fades. */

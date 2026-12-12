@@ -44,7 +44,7 @@ export type TreeNode = {
 
 export type SiteIn = {
   id: string;
-  type: 'factory' | 'supplier' | 'market';
+  type: string;
   name: string;
   lon: number;
   lat: number;
@@ -151,6 +151,16 @@ function recount(n: TreeNode): number {
 }
 const leaves = (n: TreeNode): number =>
   n.kind === 'component' ? 1 : n.children.reduce((s, c) => s + leaves(c), 0);
+
+/**
+ * The World map's hierarchy ends at a Place (World, region, area, Place): drop everything below it. What is inside
+ * a Place (sections, components) belongs to its inside view, not to the map.
+ */
+export function pruneBelowPlace(n: TreeNode): TreeNode {
+  return n.kind === 'site'
+    ? { ...n, children: [] }
+    : { ...n, children: n.children.map(pruneBelowPlace) };
+}
 
 export function buildTree(input: TreeIn): TreeNode {
   const geo: TreeNode[] = [];

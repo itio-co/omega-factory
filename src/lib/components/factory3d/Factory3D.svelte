@@ -3,11 +3,25 @@
   import './scene/factory3d.css';
   import TimeBar from './TimeBar.svelte';
   import FlowChips from './FlowChips.svelte';
-  import { parseNav, type Nav } from './nav';
+  import { parseNav, type Nav, type ViewMode } from './nav';
+  import PlaceView from './PlaceView.svelte';
   import { view } from './view.svelte';
-  let { onclose }: { onclose: () => void } = $props();
+  let {
+    onclose,
+    start = 'world',
+    shell = false,
+    children,
+  }: {
+    onclose?: () => void;
+    start?: ViewMode;
+    shell?: boolean;
+    children?: import('svelte').Snippet;
+  } = $props();
   let root: HTMLDivElement;
-  let mode = $state<'world' | 'board'>('world');
+  // svelte-ignore state_referenced_locally
+  let mode = $state<ViewMode>(start);
+  let placeSite = $state('f1');
+  let go = $state<(url: string) => void>(() => {});
 
   // Hosts the three.js scenes shared with the standalone preview pages. Map and board are one overlay: page
   // links switch the scene in place, and the time bar, flow filter, System and Tree grouping are shared.
@@ -29,8 +43,14 @@
       });
       mode = nav.mode;
       const stage = document.createElement('div');
+      if (nav.mode === 'place') {
+        // The Place View (site plot) is a Svelte view, not a three.js scene yet.
+        placeSite = nav.params.get('site') ?? 'f1';
+        view.space = 'site:' + placeSite;
+        return;
+      }
       stage.id = 'stage';
-      stage.setAttribute('aria-label', nav.mode === 'world' ? 'World map' : 'Factory board');
+      stage.setAttribute('aria-label', nav.mode === 'world' ? 'World map' : 'Floor plan');
       root.prepend(stage);
       if (nav.mode === 'world') {
         const { startGlobe } = await import('./scene/globe');
@@ -38,7 +58,7 @@
         const g = startGlobe(stage);
         if (!g) return;
         current = g;
-        g.hud?.addTool('back', 'Back to the factory', onclose);
+        if (onclose) g.hud?.addTool('back', 'Back to the factory', onclose);
         const sync = g.onSync;
         g.onSync = (ids: string[]) => {
           sync(ids);
@@ -50,11 +70,15 @@
         const b = startBoard(stage);
         if (!b) return;
         current = b;
-        b.hud.addTool('back', 'Back to the factory', onclose);
+        if (onclose) b.hud.addTool('back', 'Back to the factory', onclose);
         view.space = 'site:' + (nav.params.get('site') ?? 'f1');
       }
     };
-    void show({ mode: 'world', params: new URLSearchParams() });
+    go = (url) => {
+      const next = parseNav(url);
+      if (next) void show(next);
+    };
+    void show({ mode: start, params: new URLSearchParams() });
     return () => {
       gen++;
       current?.dispose();
@@ -67,6 +91,14 @@
   });
 </script>
 
-<div class="f3d" bind:this={root} data-testid="factory3d" data-mode={mode}>
-  <div class="keep"><FlowChips /><TimeBar /></div>
+<div class="f3d" class:shell bind:this={root} data-testid="factory3d" data-mode={mode}>
+  <div class="keep">
+    {#if mode === 'place'}<PlaceView
+        site={placeSite}
+        onfloor={(b, l) =>
+          go('./index.html?from=place&site=' + placeSite + '&building=' + b + '&level=' + l)}
+        onworld={() => go('./world.html?focus=site:' + placeSite + '&level=6')}
+      />{/if}
+    <FlowChips /><TimeBar />{@render children?.()}
+  </div>
 </div>

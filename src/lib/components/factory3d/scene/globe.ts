@@ -34,7 +34,7 @@ import {
   snapAlt,
   type LevelId,
 } from './levels';
-import { CONTINENT_CENTRE, findNode, pathTo, type TreeNode } from './hierarchy';
+import { CONTINENT_CENTRE, findNode, pathTo, pruneBelowPlace, type TreeNode } from './hierarchy';
 import { demoTree } from './treeData';
 import { ICONS } from './icons';
 import { TreeView } from './tree';
@@ -77,7 +77,6 @@ const CONTINENTS = [
 /** Site slab size on the map, in world units (the globe radius is 10). */
 const SITE_S = 0.04;
 /** Sites that have an enterable factory board in this demo. */
-const BOARD_SITES = new Set(['f1']);
 const smooth01 = (t: number) => {
   const k = clamp01(t);
   return k * k * (3 - 2 * k);
@@ -120,7 +119,7 @@ export function logicalLayout(
   return out;
 }
 
-function model(type: NodeDef['type'], p: Palette) {
+function model(type: string, p: Palette) {
   const g = new THREE.Group();
   const add = (m: THREE.Object3D) => (g.add(m), m);
   if (type === 'factory') {
@@ -252,7 +251,8 @@ class Globe implements HudHost {
   private nPtr = 0;
   /** Tree View sync: candidate row ids, deepest first. */
   onSync: (ids: string[]) => void = () => {};
-  tree: TreeNode = demoTree();
+  /** The map's hierarchy ends at a Place. */
+  tree: TreeNode = pruneBelowPlace(demoTree());
   private logPos = new Map<string, THREE.Vector3>();
   private portrait = false;
   private mode: 'physical' | 'logical' = 'physical';
@@ -1138,13 +1138,22 @@ class Globe implements HudHost {
     if (physical) this.onSync(cands);
   }
   private nodeActions(id: string): SheetAction[] {
-    return BOARD_SITES.has(id)
-      ? [{ icon: 'enter', label: 'Open board', run: () => this.enterBoard(id) }]
+    return this.openable(id)
+      ? [{ icon: 'enter', label: 'Open place', run: () => this.enterBoard(id) }]
       : [];
   }
-  /** Dive into the factory board: fade out, then the board page opens with a back control to this site. */
+  /** A Place whose kind has an inside view (YAML place kind `inside: board`) and whose board exists. */
+  private openable(id: string) {
+    const d = this.nodes.find((n) => n.def.id === id)?.def;
+    if (!d) return false;
+    return (
+      ACTIVE.world.placeKinds.find((k) => k.id === d.type)?.inside === 'board' &&
+      ACTIVE.factory.site === id
+    );
+  }
+  /** Leave the map for the Place: the Place View opens (site plot; a building and level then open its Floor Plan). */
   enterBoard(id: string) {
-    goWithFade(pageUrl('board', { from: 'world', site: id }));
+    goWithFade(pageUrl('place', { from: 'world', site: id }));
   }
   /** Nearest site in screen space, so a small site block is easy to tap. */
   private nodeHit(cx: number, cy: number, w: number, h: number) {
@@ -1182,6 +1191,9 @@ class Globe implements HudHost {
   /** Tree View and URL: fly to a row of the shared hierarchy at its zoom level. */
   goTo(n: TreeNode, instant = false) {
     const dur = instant ? 0 : 0.9;
+    // A Place is the leaf of the map: choosing one opens its inside view (unless we are only restoring the view).
+    if ((n.kind === 'site' || n.kind === 'factory') && !instant && this.openable(n.ref!))
+      return this.enterBoard(n.ref!);
     if (this.mode !== 'physical') {
       if (n.kind === 'site' || n.kind === 'factory') this.selectNode(n.ref!, { noZoom: true });
       return;
@@ -1543,13 +1555,7 @@ class Globe implements HudHost {
     id: string,
     opts: { level?: LevelId; noZoom?: boolean; instant?: boolean } = {},
   ) {
-    if (
-      this.mode === 'physical' &&
-      this.level >= 6 &&
-      BOARD_SITES.has(id) &&
-      !opts.noZoom &&
-      opts.level === undefined
-    ) {
+    if (this.openable(id) && !opts.noZoom && opts.level === undefined) {
       this.enterBoard(id);
       return;
     }
@@ -1566,7 +1572,7 @@ class Globe implements HudHost {
     this.hud.open(
       n.def.name,
       'good',
-      n.def.type === 'factory' ? 'In service' : 'Open',
+      ACTIVE.world.placeKinds.find((k) => k.id === n.def.type)?.name ?? 'Place',
       rows,
       n.def.note,
       this.nodeActions(id),
@@ -1859,8 +1865,8 @@ export function startGlobe(container: HTMLElement) {
   if (!g) return null;
   const hud = new Hud(g, 'world', [
     'Tap a country, region, site or route for details',
-    'Pinch to zoom: world, continent, country, region, city, site; it settles on a level',
-    'Tap a place to zoom in one level; at a site, open its factory board',
+    'Pinch to zoom: world, continent, country, region, city, place; it settles on a level',
+    'Zoom: world, region, area, place. A place is the last level: tap one to open its inside view',
     'Tree icon lists everything; tap a row to fly there',
     'Globe icon: real places · network icon: flow layout',
   ]);

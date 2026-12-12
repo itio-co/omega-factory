@@ -116,6 +116,27 @@ The player designs circuit boards and connects components into electrical device
 - Port type catalogue as a pack section (extensible) vs a closed enum.
 - How designs version when items already in stock were built from an older revision.
 
+## Views, Place View and Floor Plan View (placeholders, editors are a later slice)
+
+Doc only, plus placeholder types in `src/lib/game/model/place.ts` and placeholder routing in the shell. The World map ends at a Place (World, region, area, Place; place kinds such as Factory, Port, Shop, Warehouse and Data center are YAML `world.placeKinds`). The views form a hierarchy:
+
+**World map → Place View → Floor Plan View**
+
+- **Place View** (site plot): buildings, yards, parking, docks, and the **paths between buildings** (pedestrian, vehicle/forklift, conveyor). The **fence is the System boundary** of the Place; gates are its interfaces. Selecting a Place on the map opens its Place View. From it you pick a **building and a level**.
+- **Floor Plan View** is its own view, separate from the Place View: one level of one building with **rooms, zones, racks, lines and machines on a grid**, plus the **indoor paths**. In PR C the factory board is the Floor Plan View of the factory's single building and level.
+- All views share the **time bar, flow-kind chips and System picker** (the shared store in the shell), so the same (space × time) view coordinate and filters apply everywhere. Shell routing: `world.html` → `place.html?site=…` → `index.html?site=…&building=…&level=…` (page names kept from the standalone scenes; the in-app mode names are world, place, floor). Each level has a back link to the one above.
+
+Layers across the two views:
+
+1. **Site plot** (Place View): buildings, yards, parking, docks, fence.
+2. **Floor plans** per building and level (Floor Plan View): rooms, zones, racks, lines and machines on a grid; the board's grid planes generalise to floors.
+3. **Paths:** pedestrian, vehicle/forklift and conveyor, each with a width, a direction and a capacity; outdoor ones belong to the Place View, indoor ones to the Floor Plan. Intersections can become **bottlenecks** (capacity shared, queueing as in the statistical lots section).
+4. **People and vehicles are statistical cohorts:** shift headcount, walking rates, vehicle trips (integer counts with rate distributions). They are drawn individually only in Physical zoom, generated from a seeded RNG, never stored.
+5. **Path distances feed transport time and cost:** length and speed along paths (including the hop through a building entrance) give move time and energy for internal transport, which flows into the Space-Time model and costs.
+6. **Layouts are YAML.** The engine holds only generic rules: collision (grid overlap), capacity (flow per width) and pathfinding (shortest or least-congested route).
+
+Open questions: how floors stack on the board grid planes; whether a path network is a category of its own (nodes = junctions, morphisms = path segments) so transport reuses the same composition rules; how a building's levels connect (stairs, lifts) as paths.
+
 ## Open questions
 
 - Time step: fixed tick per time level vs event-driven for messages.

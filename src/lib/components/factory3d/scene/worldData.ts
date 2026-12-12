@@ -7,7 +7,8 @@ export type NodeDef = {
   id: string;
   place: SiteIn['place'];
   things?: number;
-  type: 'factory' | 'supplier' | 'market';
+  /** A place kind id (world.placeKinds in the packs). */
+  type: string;
   name: string;
   lon: number;
   lat: number;
