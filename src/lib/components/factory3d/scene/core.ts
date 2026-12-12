@@ -399,7 +399,16 @@ export class Stage {
   }
 
   private last = performance.now();
+  private disposed = false;
+  /** Stop rendering and release the GPU context (the app unmounts the board). */
+  dispose() {
+    this.disposed = true;
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+    this.renderer.domElement.remove();
+  }
   private frame = (now: number) => {
+    if (this.disposed) return;
     requestAnimationFrame(this.frame);
     const dt = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
@@ -481,7 +490,7 @@ export class Stage {
   private perfReadout() {
     const el = document.createElement('div');
     el.className = 'perf';
-    document.body.appendChild(el);
+    mountRoot().appendChild(el);
     let lastRenders = 0;
     setInterval(() => {
       const fps = (this.renders - lastRenders) * 2;
@@ -521,6 +530,7 @@ export function pageUrl(page: 'board' | 'world', extra: Record<string, string> =
 }
 /** Fade the page out, then go to the url. The next page fades in when it sees ?from=. */
 export function goWithFade(url: string) {
+  if (navHook) return navHook(url);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (reduced) {
     location.href = url;
@@ -528,7 +538,7 @@ export function goWithFade(url: string) {
   }
   const f = document.createElement('div');
   f.className = 'fade';
-  document.body.appendChild(f);
+  mountRoot().appendChild(f);
   void f.offsetWidth;
   f.classList.add('on');
   setTimeout(() => (location.href = url), 360);
@@ -538,7 +548,7 @@ export function fadeIn() {
   if (!new URLSearchParams(location.search).has('from')) return;
   const f = document.createElement('div');
   f.className = 'fade on';
-  document.body.appendChild(f);
+  mountRoot().appendChild(f);
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
       f.classList.remove('on');
@@ -593,7 +603,7 @@ export class Hud {
       '<button class="icon" data-act="help" aria-label="Help" aria-expanded="false">' +
       ICONS.info +
       '</button></div>';
-    document.body.appendChild(top);
+    mountRoot().appendChild(top);
     this.top = top;
     if (page === 'board' && new URLSearchParams(location.search).get('from') === 'world') {
       const back = document.createElement('a');
@@ -628,7 +638,7 @@ export class Hud {
     this.help.className = 'pop help';
     this.help.hidden = true;
     this.help.innerHTML = '<ul>' + helpLines.map((l) => '<li>' + l + '</li>').join('') + '</ul>';
-    document.body.appendChild(this.help);
+    mountRoot().appendChild(this.help);
     helpBtn.onclick = () => {
       this.help.hidden = !this.help.hidden;
       helpBtn.setAttribute('aria-expanded', String(!this.help.hidden));
@@ -636,12 +646,12 @@ export class Hud {
 
     this.stats = document.createElement('div');
     this.stats.className = 'hud-stats';
-    document.body.appendChild(this.stats);
+    mountRoot().appendChild(this.stats);
 
     this.sheet = document.createElement('section');
     this.sheet.className = 'sheet';
     this.sheet.setAttribute('aria-live', 'polite');
-    document.body.appendChild(this.sheet);
+    mountRoot().appendChild(this.sheet);
   }
   /** Physical / Logical switch for the world page (icons only, under the top bar). */
   addViews(initial: 'physical' | 'logical') {
@@ -654,7 +664,7 @@ export class Hud {
       '</button><button data-v="logical" aria-label="Logical view (network)">' +
       ICONS.network +
       '</button>';
-    document.body.appendChild(v);
+    mountRoot().appendChild(v);
     this.views = v;
     this.setView(initial);
     v.querySelectorAll('button').forEach((b) =>
@@ -741,7 +751,20 @@ export class Hud {
     const t = document.createElement('div');
     t.className = 'toast';
     t.textContent = text;
-    document.body.appendChild(t);
+    mountRoot().appendChild(t);
     setTimeout(() => t.remove(), 1400);
   }
+}
+
+// ---------- embedding: where the HUD mounts and how page navigation is handled ----------
+let root: HTMLElement | null = null;
+let navHook: ((url: string) => void) | null = null;
+/** The element the HUD, sheets and labels mount into: the page body in the standalone pages, an overlay in the app. */
+export const mountRoot = () => root ?? document.body;
+export function setMountRoot(el: HTMLElement | null) {
+  root = el;
+}
+/** In the app, page links (world.html / index.html?...) switch views in place instead of loading a page. */
+export function setNavHook(fn: ((url: string) => void) | null) {
+  navHook = fn;
 }

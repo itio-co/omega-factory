@@ -11,6 +11,7 @@
     Coins,
     Download,
     FlaskConical,
+    Globe2,
     GitBranch,
     LockKeyhole,
     Pause,
@@ -31,6 +32,8 @@
   let features = $state.raw(ALL_OFF);
   void appFeatures().then((loaded) => (features = loaded));
   let showWish = $state(false);
+  // factory3d: the 3D World map overlay (lazy-loaded, so three.js stays out of the main bundle when off)
+  let showWorldMap = $state(false);
   let wishButton = $state<HTMLButtonElement>();
   async function closeWish() {
     showWish = false;
@@ -169,6 +172,11 @@
 
 <svelte:window onkeydown={onKey} />
 {#if features.wishes}<WishForm open={showWish} onclose={closeWish} />{/if}
+{#if features.factory3d && showWorldMap}
+  {#await import('./lib/components/factory3d/WorldMap.svelte') then { default: WorldMap }}
+    <WorldMap onclose={() => (showWorldMap = false)} />
+  {/await}
+{/if}
 <div
   class="app-shell"
   inert={session.welcome || session.panel !== 'factory' || showReset || showWish}
@@ -189,6 +197,11 @@
       ><ChevronDown size={14} />
     </div>
     <div class="top-actions">
+      {#if features.factory3d}<button
+          class="secondary"
+          data-testid="open-world-map"
+          onclick={() => (showWorldMap = true)}><Globe2 size={16} />World map</button
+        >{/if}
       {#if features.wishes}<button
           class="secondary"
           bind:this={wishButton}

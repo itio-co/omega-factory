@@ -9,6 +9,7 @@ import {
   easeOutBack,
   fadeIn,
   goWithFade,
+  mountRoot,
   pageUrl,
   part,
   type HudHost,
@@ -1690,7 +1691,16 @@ class Globe implements HudHost {
   }
   private last = performance.now();
   private intro = true;
+  private disposed = false;
+  /** Stop rendering and release the GPU context (the app unmounts the map). */
+  dispose() {
+    this.disposed = true;
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+    this.renderer.domElement.remove();
+  }
   private frame = (now: number) => {
+    if (this.disposed) return;
     requestAnimationFrame(this.frame);
     const dt = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
@@ -1811,7 +1821,7 @@ class Globe implements HudHost {
   private perfReadout() {
     const el = document.createElement('div');
     el.className = 'perf';
-    document.body.appendChild(el);
+    mountRoot().appendChild(el);
     let lastRenders = 0;
     setInterval(() => {
       const fps = (this.renders - lastRenders) * 2;
