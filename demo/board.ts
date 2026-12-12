@@ -1,84 +1,23 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { G, Hud, Stage, clamp01, easeOutBack, part, type Palette } from './core';
+import {
+  CRATES,
+  GATE_SPAN,
+  INTERIOR,
+  MACHINES,
+  ROUTES,
+  SECTIONS,
+  center,
+  crossings,
+  isGate,
+  sectionById,
+  sectionRect,
+  type Machine,
+} from './layout';
 
-type Kind = 'supplier' | 'import' | 'smelter' | 'press' | 'assembler' | 'export' | 'customer';
-type Machine = {
-  id: string;
-  kind: Kind;
-  name: string;
-  x: number;
-  z: number;
-  input: string | null;
-  output: string | null;
-  rate: string;
-  note: string;
-};
 // Factory Mode shows only the inside of the factory: everything flows through the inlet and outlet.
-// Sample data: a small ore → frame line, so the demo runs with no backend.
-const MACHINES: Machine[] = [
-  {
-    id: 'in',
-    kind: 'import',
-    name: 'Inlet',
-    x: -8.0,
-    z: 0,
-    input: 'ore',
-    output: 'ore',
-    rate: '2.4/s',
-    note: 'Brings ore into the factory.',
-  },
-  {
-    id: 'sm',
-    kind: 'smelter',
-    name: 'Smelter',
-    x: -3.8,
-    z: -2.9,
-    input: 'ore',
-    output: 'ingot',
-    rate: '1.2/s',
-    note: 'Melts 2 ore into 1 ingot.',
-  },
-  {
-    id: 'pr',
-    kind: 'press',
-    name: 'Press',
-    x: -0.2,
-    z: 2.9,
-    input: 'ingot',
-    output: 'plate',
-    rate: '1.1/s',
-    note: 'Presses ingots into plates.',
-  },
-  {
-    id: 'as',
-    kind: 'assembler',
-    name: 'Assembler',
-    x: 3.8,
-    z: -0.4,
-    input: 'plate',
-    output: 'frame',
-    rate: '0.5/s',
-    note: 'Builds frames from plates.',
-  },
-  {
-    id: 'out',
-    kind: 'export',
-    name: 'Outlet',
-    x: 8.0,
-    z: 0,
-    input: 'frame',
-    output: 'frame',
-    rate: '0.5/s',
-    note: 'Ships frames out of the factory.',
-  },
-];
-const ROUTES: [string, string, string][] = [
-  ['in', 'sm', 'ore'],
-  ['in', 'pr', 'ore'],
-  ['sm', 'pr', 'ingot'],
-  ['pr', 'as', 'plate'],
-  ['as', 'out', 'frame'],
-];
+type Kind = 'supplier' | 'import' | 'smelter' | 'press' | 'assembler' | 'export' | 'customer';
 const SHORT: Record<string, string> = {
   ore: 'Ore',
   ingot: 'Ingot',
@@ -198,30 +137,17 @@ function machine(kind: Kind, p: Palette): Built {
   return { group: g, tick: (t) => (sign.rotation.y = Math.sin(t * 1.3) * 0.25) };
 }
 
-function decor(p: Palette, root: THREE.Group) {
-  const crates: [number, number][] = [
-    [5.2, 4.0],
-    [5.9, 3.8],
-    [5.5, 3.3],
-  ];
-  for (const [x, z] of crates)
-    root.add(part(G.rbox(0.55, 0.55, 0.55, 0.08), p.mat('a3'), x, 0.28, z));
-}
-
 /**
- * Closed factory enclosure: a low wall on all four sides with exactly two openings.
- * The inlet (left side) is where raw materials enter; the outlet (right side) is
- * where finished goods leave. Gates sit in the openings.
+ * Closed factory enclosure on integer grid lines: a low wall on all four sides with exactly
+ * two openings, the inlet (left) and the outlet (right).
  */
-const BOUND = { hx: 8.0, hz: 6.0 };
-const GATE_W = 2.6;
 function enclosure(p: Palette, root: THREE.Group) {
   const H = 0.8,
     T = 0.32,
-    { hx, hz } = BOUND,
-    g = GATE_W / 2;
+    hx = INTERIOR.x1,
+    hz = INTERIOR.z1,
+    g = GATE_SPAN.inlet.z1;
   const wall = (x: number, z: number, len: number, alongX: boolean) => {
-    if (len <= 0.01) return;
     root.add(
       part(
         alongX ? G.rbox(len, H, T, 0.12) : G.rbox(T, H, len, 0.12),
@@ -242,15 +168,12 @@ function enclosure(p: Palette, root: THREE.Group) {
       ),
     );
   };
-  // Top and bottom sides (along x) are solid.
   wall(0, -hz, hx * 2 + T, true);
   wall(0, hz, hx * 2 + T, true);
-  // Left side (x = -hx) has the inlet opening; right side (x = hx) has the outlet opening.
   for (const x of [-hx, hx]) {
     wall(x, (-hz - g) / 2, hz - g, false);
     wall(x, (hz + g) / 2, hz - g, false);
   }
-  // Corner posts and gate posts.
   for (const [x, z] of [
     [-hx, -hz],
     [-hx, hz],
@@ -262,25 +185,28 @@ function enclosure(p: Palette, root: THREE.Group) {
     [hx, g],
   ])
     root.add(part(G.rbox(0.56, H + 0.5, 0.56, 0.14), p.mat('dark'), x, (H + 0.5) / 2 + 0.08, z));
-  // Direction arrows on each gate's floor pad (both point +x: in at the inlet, out at the outlet).
-  const arrow = (x: number, sign: number, role: string) => {
+  // Gate floor pads: one cell wide, two cells long, with a direction arrow (both point +x:
+  // in at the inlet, out at the outlet).
+  const pad = (cx: number, role: string) => {
+    root.add(part(G.rbox(1, 0.04, 2, 0.02), p.mat(role), cx, 0.1, 0, false));
     const a = part(
-      G.cone(0.32, 0.6),
+      G.cone(0.3, 0.55),
       p.mat(role, { emissive: role, intensity: 0.4 }),
-      x,
-      0.16,
+      cx,
+      0.17,
       0,
       false,
     );
-    a.rotation.z = -sign * (Math.PI / 2);
+    a.rotation.z = -Math.PI / 2;
     root.add(a);
   };
-  arrow(-hx + 0.9, 1, 'a2');
-  arrow(hx - 0.9, 1, 'accent');
-  // Floor pads inside each gate.
-  root.add(part(G.rbox(1.4, 0.04, GATE_W - 0.4, 0.02), p.mat('a2'), -hx + 0.9, 0.1, 0, false));
-  root.add(part(G.rbox(1.4, 0.04, GATE_W - 0.4, 0.02), p.mat('accent'), hx - 0.9, 0.1, 0, false));
+  pad(-hx + 0.5, 'a2');
+  pad(hx - 0.5, 'accent');
 }
+
+const BELT_Y = 0.34;
+const centreOf = (m: Machine) => center(m);
+const elevOf = (m: Machine) => sectionById(m.section)?.elev ?? 0;
 
 export function startBoard(container: HTMLElement) {
   const stage = Stage.create(container);
@@ -289,24 +215,55 @@ export function startBoard(container: HTMLElement) {
   const reduced = stage.quality.reducedMotion;
   const root = stage.root;
 
-  const slab = part(G.rbox(19.4, 1.0, 14.2, 0.45), p.mat('slab'), 0, -0.5, 0);
-  root.add(slab);
-  const floor = part(G.rbox(18.4, 0.12, 13.0, 0.06), p.mat('floor'), 0, 0.02, 0, false);
-  root.add(floor);
-  for (let i = -4; i <= 4; i++) {
-    const line = part(G.rbox(0.04, 0.02, 12.6, 0.01), p.mat('grid'), i * 2, 0.09, 0, false);
-    root.add(line);
+  root.add(part(G.rbox(19.4, 1.0, 14.2, 0.45), p.mat('slab'), 0, -0.5, 0));
+  // Base floor between the planes: the corridors that conveyors cross through.
+  root.add(part(G.rbox(16, 0.1, 12, 0.05), p.mat('corridor'), 0, 0.02, 0, false));
+
+  // Grid planes: one tile per section, each with its own grid, tint and elevation step.
+  const gridPts: number[] = [];
+  for (const s of SECTIONS) {
+    const r = sectionRect(s);
+    const w = r.x1 - r.x0,
+      d = r.z1 - r.z0;
+    const tile = part(
+      G.rbox(w, 0.12, d, 0.05),
+      p.mat(s.tint),
+      r.x0 + w / 2,
+      s.elev + 0.04,
+      r.z0 + d / 2,
+      false,
+    );
+    tile.userData.pick = { type: 'plane', id: s.id };
+    root.add(tile);
+    stage.pickables.push(tile);
+    const y = s.elev + 0.112;
+    for (let i = 0; i <= s.size[0]; i++)
+      gridPts.push(r.x0 + i * s.cell, y, r.z0, r.x0 + i * s.cell, y, r.z1);
+    for (let j = 0; j <= s.size[1]; j++)
+      gridPts.push(r.x0, y, r.z0 + j * s.cell, r.x1, y, r.z0 + j * s.cell);
   }
-  decor(p, root);
+  const gridGeo = new THREE.BufferGeometry();
+  gridGeo.setAttribute('position', new THREE.Float32BufferAttribute(gridPts, 3));
+  const gridMat = new THREE.LineBasicMaterial({
+    color: p.theme.colors.gridLine,
+    transparent: true,
+    opacity: 0.85,
+  });
+  root.add(new THREE.LineSegments(gridGeo, gridMat));
+
   enclosure(p, root);
+  for (const [sid, cx, cz] of CRATES) {
+    const e = sectionById(sid)!.elev;
+    root.add(part(G.rbox(0.62, 0.62, 0.62, 0.09), p.mat('a3'), cx + 0.5, e + 0.4, cz + 0.5));
+  }
   stage.setExtent(19.4, 14.2);
   stage.limitView({ w: 6.5, d: 4.5 }, 0.5, 1.15);
 
   const ring = part(
-    G.torus(1.65, 0.07),
+    G.torus(1.35, 0.06),
     p.mat('ring', { emissive: 'ring', intensity: 0.6 }),
     0,
-    0.16,
+    0.2,
     0,
     false,
   );
@@ -314,60 +271,95 @@ export function startBoard(container: HTMLElement) {
   ring.visible = false;
   root.add(ring);
 
-  const built = new Map<string, Built & { m: Machine; pop: number }>();
+  type BuiltM = {
+    group: THREE.Group;
+    tick?: (t: number) => void;
+    m: Machine;
+    pop: number;
+    base: number;
+  };
+  const built = new Map<string, BuiltM>();
   MACHINES.forEach((m, i) => {
-    const b = machine(m.kind, p);
-    b.group.position.set(m.x, 0, m.z);
-    if (m.kind === 'import' || m.kind === 'export') b.group.rotation.y = Math.PI / 2;
-    b.group.userData.pick = { type: 'machine', id: m.id };
-    b.group.scale.setScalar(reduced ? 1 : 0.001);
-    root.add(b.group);
-    stage.pickables.push(b.group);
-    built.set(m.id, { ...b, m, pop: reduced ? 1 : -i * 0.12 });
-    stage.label(b.group, m.name, p.theme.colors[m.output ?? m.input ?? 'accent'], 3.0, {
-      type: 'machine',
-      id: m.id,
-    });
+    const model = machine(m.kind as Kind, p);
+    model.group.scale.setScalar(isGate(m) ? 1 : 0.8);
+    const outer = new THREE.Group();
+    outer.add(model.group);
+    const [cx, cz] = centreOf(m);
+    const base = elevOf(m);
+    outer.position.set(cx, base, cz);
+    outer.rotation.y = (m.rot * Math.PI) / 2;
+    outer.userData.pick = { type: 'machine', id: m.id };
+    outer.scale.setScalar(reduced ? 1 : 0.001);
+    root.add(outer);
+    stage.pickables.push(outer);
+    built.set(m.id, { group: outer, tick: model.tick, m, pop: reduced ? 1 : -i * 0.12, base });
+    stage.label(
+      outer,
+      m.name,
+      p.theme.colors[m.output ?? m.input ?? 'accent'],
+      isGate(m) ? 2.6 : 2.7,
+      {
+        type: 'machine',
+        id: m.id,
+      },
+    );
   });
+  const planeTags: THREE.Object3D[] = [];
+  for (const s of SECTIONS) {
+    const r = sectionRect(s);
+    const a = new THREE.Object3D();
+    a.position.set((r.x0 + r.x1) / 2, s.elev + 0.12, r.z0 + 0.1);
+    root.add(a);
+    planeTags.push(a);
+    stage.label(a, s.name, p.theme.colors.a1, 0.1, { type: 'plane', id: s.id });
+  }
 
+  // Conveyors: orthogonal polylines on grid lines, built as merged belt segments.
   type Route = {
     id: string;
-    curve: THREE.CubicBezierCurve3;
+    curve: THREE.CurvePath<THREE.Vector3>;
     mesh: THREE.Mesh;
     res: string;
-    total: number;
+    from: string;
+    to: string;
   };
-  const routes: Route[] = ROUTES.map(([a, b, res]) => {
-    const A = built.get(a)!.m,
-      B = built.get(b)!.m;
-    const from = new THREE.Vector3(A.x, 0.32, A.z),
-      to = new THREE.Vector3(B.x, 0.32, B.z);
-    const dir = to.clone().sub(from).setY(0).normalize();
-    // Routes start/end at a gate's centre, so they pass through the opening, not the wall.
-    from.addScaledVector(dir, a === 'in' || a === 'out' ? 0 : 1.35);
-    to.addScaledVector(dir, b === 'in' || b === 'out' ? 0 : -1.35);
-    const lift = new THREE.Vector3(0, 0.55, 0);
-    const curve = new THREE.CubicBezierCurve3(
-      from,
-      from.clone().lerp(to, 0.33).add(lift),
-      from.clone().lerp(to, 0.66).add(lift),
-      to,
-    );
-    const geo = new THREE.TubeGeometry(curve, 48, 0.12, 10, false);
-    const mesh = part(geo, p.mat('route', { rough: 0.5 }), 0, 0, 0);
-    mesh.userData.pick = { type: 'route', id: a + '-' + b };
+  const BELT_W = 0.34;
+  const routes: Route[] = ROUTES.map((rt) => {
+    const pts = rt.pts.map(([x, z]) => new THREE.Vector3(x, BELT_Y, z));
+    const curve = new THREE.CurvePath<THREE.Vector3>();
+    const parts: THREE.BufferGeometry[] = [];
+    pts.forEach((pt, i) => {
+      parts.push(G.rbox(BELT_W, 0.16, BELT_W, 0.06).clone().translate(pt.x, pt.y, pt.z));
+      if (i === 0) return;
+      const a = pts[i - 1];
+      curve.add(new THREE.LineCurve3(a.clone(), pt.clone()));
+      const len = a.distanceTo(pt);
+      const alongX = a.z === pt.z;
+      parts.push(
+        (alongX ? G.rbox(len, 0.16, BELT_W, 0.06) : G.rbox(BELT_W, 0.16, len, 0.06))
+          .clone()
+          .translate((a.x + pt.x) / 2, BELT_Y, (a.z + pt.z) / 2),
+      );
+    });
+    const mesh = new THREE.Mesh(mergeGeometries(parts, false), p.mat('route', { rough: 0.5 }));
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.userData.pick = { type: 'route', id: rt.from + '-' + rt.to };
+    mesh.scale.y = reduced ? 1 : 0.001;
     root.add(mesh);
     stage.pickables.push(mesh);
-    for (const end of [from, to])
-      root.add(part(G.cyl(0.22, 0.22, 0.12, 16), p.mat(res), end.x, 0.15, end.z, false));
-    const total = geo.index ? geo.index.count : 0;
-    if (!reduced) geo.setDrawRange(0, 0);
-    return { id: a + '-' + b, curve, mesh, res, total };
+    const mark = (x: number, z: number, role: string, r = 0.2) =>
+      root.add(part(G.cyl(r, r, 0.06, 16), p.mat(role), x, BELT_Y + 0.1, z, false));
+    mark(rt.pts[0][0], rt.pts[0][1], rt.res);
+    mark(rt.pts.at(-1)![0], rt.pts.at(-1)![1], rt.res);
+    // Connection points where the belt passes from one plane to the next.
+    for (const [x, z] of crossings(rt.pts)) mark(x, z, 'accent', 0.16);
+    return { id: rt.from + '-' + rt.to, curve, mesh, res: rt.res, from: rt.from, to: rt.to };
   });
 
   const PER = 4;
   const packets = new THREE.InstancedMesh(
-    G.sphere(0.19),
+    G.sphere(0.17),
     new THREE.MeshStandardMaterial({
       roughness: 0.35,
       emissive: '#ffffff',
@@ -387,13 +379,15 @@ export function startBoard(container: HTMLElement) {
   const mtx = new THREE.Matrix4(),
     pos = new THREE.Vector3();
   let phase = 0;
+  // Packets spawn at the route start (the inlet gate for incoming flow) and shrink into the
+  // end point (the outlet gate for outgoing flow).
   const placePackets = (show: number) => {
     routes.forEach((r, i) => {
       for (let k = 0; k < PER; k++) {
-        const u = (phase * 0.35 + k / PER + i * 0.13) % 1;
+        const u = (phase * 0.2 + k / PER + i * 0.13) % 1;
         r.curve.getPointAt(u, pos);
-        pos.y += 0.05;
-        const s = show * (u < 0.06 ? u / 0.06 : u > 0.94 ? (1 - u) / 0.06 : 1);
+        pos.y += 0.17;
+        const s = show * (u < 0.05 ? u / 0.05 : u > 0.95 ? (1 - u) / 0.05 : 1);
         mtx.makeScale(s, s, s).setPosition(pos);
         packets.setMatrixAt(i * PER + k, mtx);
       }
@@ -411,13 +405,11 @@ export function startBoard(container: HTMLElement) {
       for (const b of built.values()) {
         b.pop += dt / 0.55;
         const k = clamp01(b.pop);
-        const s = Math.max(0.001, easeOutBack(k));
-        b.group.scale.setScalar(s);
-        b.group.position.y = (1 - k) * -0.6;
+        b.group.scale.setScalar(Math.max(0.001, easeOutBack(k)));
+        b.group.position.y = b.base + (1 - k) * -0.6;
       }
       const draw = clamp01((built01 - 0.9) / 0.8);
-      for (const r of routes) r.mesh.geometry.setDrawRange(0, Math.floor((r.total * draw) / 3) * 3);
-      if (built01 >= 2) for (const r of routes) r.mesh.geometry.setDrawRange(0, Infinity);
+      for (const r of routes) r.mesh.scale.y = Math.max(0.001, easeOutBack(draw));
       placePackets(clamp01((built01 - 1.6) / 0.4));
     }
     if (stage.playing && !reduced) {
@@ -434,8 +426,9 @@ export function startBoard(container: HTMLElement) {
   });
 
   const hud = new Hud(stage, 'board', [
-    'Tap a machine or route for details',
+    'Tap a machine, belt or floor plane for details',
     'Drag to orbit · pinch to zoom · two fingers to pan',
+    'Everything sits on the grid; belts cross planes at the dots',
     'Palette switches Diorama / Sky Lab',
   ]);
   let credits = 1240;
@@ -453,10 +446,12 @@ export function startBoard(container: HTMLElement) {
 
   stage.onTheme = () => {
     paintPackets();
-    const labels = container.querySelectorAll<HTMLElement>('.tag i');
+    gridMat.color.set(p.theme.colors.gridLine);
+    const dots = container.querySelectorAll<HTMLElement>('.tag i');
     MACHINES.forEach(
-      (m, i) => (labels[i].style.background = p.theme.colors[m.output ?? m.input ?? 'accent']),
+      (m, i) => (dots[i].style.background = p.theme.colors[m.output ?? m.input ?? 'accent']),
     );
+    planeTags.forEach((_, i) => (dots[MACHINES.length + i].style.background = p.theme.colors.a1));
   };
   stage.onPick = (pick) => {
     if (!pick) {
@@ -465,35 +460,40 @@ export function startBoard(container: HTMLElement) {
       stage.invalidate();
       return;
     }
+    const tone = stage.playing ? 'good' : 'idle';
+    const status = stage.playing ? 'Running' : 'Paused';
     if (pick.type === 'machine') {
       const b = built.get(pick.id)!;
-      ring.position.set(b.m.x, 0.16, b.m.z);
+      ring.position.set(b.group.position.x, b.base + 0.2, b.group.position.z);
+      ring.scale.setScalar(isGate(b.m) ? 0.8 : 1);
       ring.visible = true;
       const rows: [string, string][] = [];
       if (b.m.input) rows.push(['In', SHORT[b.m.input]]);
       if (b.m.output) rows.push(['Out', SHORT[b.m.output]]);
-      rows.push(['Rate', b.m.rate], ['Level', '1']);
+      rows.push(['Rate', b.m.rate]);
+      if (b.m.section) rows.push(['Plane', sectionById(b.m.section)!.name]);
+      hud.open(b.m.name, tone, status, rows, b.m.note);
+    } else if (pick.type === 'plane') {
+      const s = sectionById(pick.id)!;
+      ring.visible = false;
       hud.open(
-        b.m.name,
-        stage.playing ? 'good' : 'idle',
-        stage.playing ? 'Running' : 'Paused',
-        rows,
-        b.m.note,
+        s.name + ' plane',
+        'idle',
+        'Grid',
+        [
+          ['Cells', s.size[0] + '×' + s.size[1]],
+          ['Items', String(MACHINES.filter((m) => m.section === s.id).length)],
+        ],
+        'Each plane has its own grid. Items snap to its cells and belts cross between planes at the connection dots.',
       );
     } else {
       const r = routes.find((x) => x.id === pick.id)!;
-      const [a, b] = pick.id.split('-');
       ring.visible = false;
-      hud.open(
-        SHORT[r.res] + ' route',
-        stage.playing ? 'good' : 'idle',
-        stage.playing ? 'Flowing' : 'Paused',
-        [
-          ['From', built.get(a)!.m.name],
-          ['To', built.get(b)!.m.name],
-          ['Rate', built.get(b)!.m.rate],
-        ],
-      );
+      hud.open(SHORT[r.res] + ' belt', tone, stage.playing ? 'Flowing' : 'Paused', [
+        ['From', built.get(r.from)!.m.name],
+        ['To', built.get(r.to)!.m.name],
+        ['Rate', built.get(r.to)!.m.rate],
+      ]);
     }
     stage.invalidate();
   };
