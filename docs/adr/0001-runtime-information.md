@@ -137,6 +137,63 @@ Layers across the two views:
 
 Open questions: how floors stack on the board grid planes; whether a path network is a category of its own (nodes = junctions, morphisms = path segments) so transport reuses the same composition rules; how a building's levels connect (stairs, lifts) as paths.
 
+## Simulation export (interop data now, exporter later)
+
+Doc and schema only; there is no exporter code yet. The user does not want full 3D now, but the data must be rich enough to port a factory to **NVIDIA Omniverse / Isaac Sim (OpenUSD)** or other systems later. Inspiration: a V8 engine production line built from free NVIDIA SimReady 3D models plus a tool the post calls "Airsup" (what that is has not been verified; nothing here depends on it), with robots, conveyors and forklifts that have physics and logic. Credit: @konstantinsaifo.
+
+### Scope: no full 3D in the game
+
+**Omega Factory itself will never do full 3D like those demos.** That means no animated worker postures, no articulated robot motion and no real physics in the game. Visuals stay lightweight (the diorama board, the globe, simple blocks). We adopt only the **data and analysis**; full 3D happens in external tools through the export below.
+
+### Data (schema)
+
+Optional `interop` on a placed object (Floor Plan level, `factory.components[]`), plus `factory.stage` and `factory.paths`:
+
+- **Identity:** `uid` (stable, becomes the prim name or AAS id) and a semantic `class` (robot, conveyor, forklift, engine_block...).
+- **Assets:** `assets.usd` (OpenUSD / SimReady URI), `assets.gltf` (web), `assets.urdf` (robots).
+- **Pose:** position (m) and rotation quaternion in the stage frame. `factory.stage` declares the **up axis** (Y or Z) and metres per grid cell; interop data is rejected without it.
+- **Physics:** mass, dimensions, collision shape, joints (type, axis, limits, max speed, max force), max speed and force.
+- **Logic:** binds the object to our model: the process (a component id), cycle time, inputs and outputs (cargo ids) and a small state machine (states and transitions).
+- **Paths:** forklift, conveyor and pedestrian paths with width, direction, capacity and speed.
+
+The validator checks stage presence, unique uids, cargo and component references, cycle time as a time quantity, declared states and paths inside the interior. The engine stays statistical and never reads these fields. Example: `packs/v8-line.yaml` (asset URIs are PLACEHOLDERS, not verified SimReady paths).
+
+### OpenUSD (primary target)
+
+- **Stage:** one stage per Place or Floor Plan; `/World/<place>/<building>/<level>/<uid>` prims. Units: `metersPerUnit = 1` after scaling grid cells by `metersPerCell`; `upAxis` from `factory.stage`, with a conversion when the target stage differs (Y-up to Z-up swaps axes, rotation conjugated).
+- **Assets:** `assets.usd` becomes a reference or payload on the prim; our `class` becomes a **semantic label** (Semantics / SimReady labels) and a USD `kind`.
+- **Physics:** map to the UsdPhysics schemas: `PhysicsRigidBodyAPI` with `PhysicsMassAPI` (mass), `PhysicsCollisionAPI` with the collision shape, `PhysicsJoint` prims for joints (revolute, prismatic, fixed, spherical, with limits and drives from max speed and force).
+- **Logic and paths:** our logic block becomes custom attributes (or a custom schema) on the prim; conveyor and forklift paths become `BasisCurves` plus attributes for width, speed and capacity.
+
+### glTF, URDF and AAS
+
+- **glTF** for the web view: node tree and transforms from pose, `extras` carry uid, class and logic.
+- **URDF** for robots: links from dimensions, mass and collision; joints from the joint list (type, axis, limit, effort = max force, velocity = max speed).
+- **Asset Administration Shell** (optional, industrial digital twin): one shell per object with submodels for identification (uid, class), technical data (physics), and our logic as an operational submodel.
+
+### Exporter
+
+A later **adapter**: reads the validated model (never the engine's runtime state) and writes the target format; one adapter per target, each tested against round-trip fixtures. It is not part of the engine.
+
+### HUD ideas (from the screenshot)
+
+- **Line card** top left ("V8 LINE 01") with KPI cards on top (rate, count, time).
+- **Station strip** along the bottom, in line order (Cell packs, Alternator, Front drive, Flywheel, Oil fill, Cold test, Final inspection), each with status (idle, working, blocked, fault from the state machine) and rate.
+- **Bottleneck card** naming the slowest station (here Front drive), derived from cycle times and Little's law, not hardcoded.
+- **Event log** on the right: forklift dispatch, "V8-00xx passed inspection". Events are projections of engine state (ground truth), not in-game Information.
+
+## Line analysis and scenarios (doc, with optional schema fields)
+
+Credit: Teruki Obara (テルえもん), https://note.com/teruemon/n/nac9910988346 (LINESIM and LINECRAFT). We adopt their analysis ideas as data and charts, not their 3D.
+
+- **Yamazumi chart in the Floor Plan View:** each station's element tasks stacked against the **takt-time line**, colour-coded main / auxiliary / robot / walking, with an optional ergonomic load class (low, medium, high). Schema: `factory.takt` and `components[].tasks[]` (id, kind, time, ergo); the validator checks times and flags a station whose tasks exceed takt as the bottleneck (a warning). `packs/v8-line.yaml` gives its stations element tasks; Front drive is over takt on purpose.
+- **Station parameters** (later, same shape as the task fields): work-time variability (a distribution, see statistical lots), equipment count, workers, buffers, defect rate, MTBF and MTTR.
+- **Station states:** working, blocked, starved, down. These extend the interop state machine (idle, working, blocked, fault) with starved and down, derived from buffers and failures.
+- **Outputs:** throughput, WIP, utilisation and worker load (task time over takt, weighted by ergonomic class). Little's law links WIP, throughput and lead time.
+- **Scenario compare:** a scenario is a **YAML overlay of a System** (for example I-shaped vs U-shaped layout, humans vs mixed vs robots, worker count). Results are shown side by side, with floor area, conveyor length and power recomputed from the overlaid layout.
+- **Parameter sweeps** over a scenario field (for example workers 4 to 10) and **CSV export** of results.
+- **Gaps in their tools that our model already covers:** travel time (paths and distances), branching (fan-in/fan-out nodes), breaks (calendar and Space-Time model). **Changeovers** are a future setup cost on a station (time and cost per product switch), not modelled yet.
+
 ## Open questions
 
 - Time step: fixed tick per time level vs event-driven for messages.
