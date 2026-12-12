@@ -14,6 +14,9 @@ import {
   part,
   type HudHost,
   type SheetAction,
+  pageParams,
+  onShared,
+  shared,
 } from './core';
 import { RouteLayer } from './routeLayer';
 import { quotient, type Arrow, type Obj } from '../../../game/model/category';
@@ -341,7 +344,7 @@ class Globe implements HudHost {
     this.bindInput();
     new ResizeObserver(() => this.resize()).observe(container);
     document.addEventListener('visibilitychange', () => this.invalidate());
-    if (new URLSearchParams(location.search).get('perf') === '1') this.perfReadout();
+    if (pageParams().get('perf') === '1') this.perfReadout();
     this.resize();
     this.applyCamera();
     void this.loadCountries();
@@ -682,14 +685,17 @@ class Globe implements HudHost {
     this.rebuildEdges(true);
     this.syncRoutes();
   }
-  /** Physical view draws the real routes; the logical view keeps the flow graph. */
-  private syncRoutes() {
+  /** Physical view draws the real routes; the logical view keeps the flow graph. The flow-kind filter hides a root. */
+  syncRoutes() {
     const flow = this.b > 0.15;
-    this.routes.group.visible = this.b < 0.999;
+    this.routes.group.visible = this.b < 0.999 && shared.flow.matter;
     this.routes.group.scale.setScalar(Math.max(0.001, 1 - this.b));
     const lg = this.mode === 'logical';
     for (const e of this.edges) {
-      const v = flow && !(lg && (this.clustered(e.def.from) || this.clustered(e.def.to)));
+      const v =
+        flow &&
+        shared.flow[e.def.root] &&
+        !(lg && (this.clustered(e.def.from) || this.clustered(e.def.to)));
       e.mesh.visible = v;
       for (const p of e.packets) p.visible = v;
     }
@@ -1580,12 +1586,19 @@ class Globe implements HudHost {
     this.selSeg = segIdx;
     this.select({ kind: 'edge', id: key });
     if (this.b > 0.5 || !route) {
-      this.hud.open(e.res === 'ingot' ? 'Transport link' : 'Supply route', 'good', 'Moving', [
-        ['From', this.nodeById(from).def.name],
-        ['To', this.nodeById(to).def.name],
-        ['Cargo', cap(e.res)],
-        ['Volume', e.vol + '/min'],
-      ]);
+      this.hud.open(
+        ACTIVE.cargo.find((c) => c.id === e.res)?.kind === 'raw'
+          ? 'Supply route'
+          : 'Transport link',
+        'good',
+        'Moving',
+        [
+          ['From', this.nodeById(from).def.name],
+          ['To', this.nodeById(to).def.name],
+          ['Cargo', cap(e.res)],
+          ['Volume', e.vol + '/min'],
+        ],
+      );
       return;
     }
     const seg = route.segs[segIdx];
@@ -1856,8 +1869,7 @@ export function startGlobe(container: HTMLElement) {
     ['bolt', '2 factories'],
     ['coin', '3,480'],
   ]);
-  const initial =
-    new URLSearchParams(location.search).get('view') === 'logical' ? 'logical' : 'physical';
+  const initial = pageParams().get('view') === 'logical' ? 'logical' : 'physical';
   hud.addViews('physical');
   hud.onView = (v) => g.setView(v);
   hud.onClose = () => g.select(null);
@@ -1865,14 +1877,40 @@ export function startGlobe(container: HTMLElement) {
   const tree = new TreeView(
     g.tree,
     (n) =>
-      n.kind === 'component' || n.kind === 'section'
-        ? goWithFade(pageUrl('board', { from: 'world', site: 'f1', focus: n.id }))
-        : g.goTo(n),
+      n.kind === 'group' || (n.kind === 'item' && !n.ref)
+        ? undefined
+        : n.kind === 'component' || n.kind === 'section' || n.kind === 'item'
+          ? goWithFade(
+              pageUrl('board', {
+                from: 'world',
+                site: 'f1',
+                focus: n.kind === 'item' ? 'cmp:' + n.ref : n.id,
+              }),
+            )
+          : g.goTo(n),
     (open) => open && hud.close(),
   );
   hud.addTool('tree', 'Tree view', () => tree.toggle());
   g.onSync = (ids) => tree.setCurrent(ids);
-  const focus = new URLSearchParams(location.search).get('focus');
+  // Shared filter and System picker: redraw routes; a picked System flies to its boundary.
+  let sys = shared.system;
+  const offShared = onShared(() => {
+    g.syncRoutes();
+    g.invalidate();
+    if (shared.system && shared.system !== sys) {
+      sys = shared.system;
+      const at = ACTIVE.systems.find((s) => s.id === sys)?.boundary?.[0];
+      const node = at ? (findNode(g.tree, at) ?? findNode(g.tree, 'site:' + at)) : null;
+      if (node) g.goTo(node);
+    }
+  });
+  const dispose = g.dispose.bind(g);
+  g.dispose = () => {
+    offShared();
+    tree.dispose();
+    dispose();
+  };
+  const focus = pageParams().get('focus');
   const fnode = focus ? findNode(g.tree, focus) : null;
   if (fnode) g.focusAfterLoad(fnode);
   if (initial === 'logical') {

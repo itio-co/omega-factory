@@ -15,7 +15,7 @@ export type Quality = {
 
 /** DPR cap 1.5 on touch, GTAO only on desktop, reduced motion respected. */
 export function detectQuality(): Quality {
-  const params = new URLSearchParams(location.search);
+  const params = pageParams();
   const touch =
     params.get('tier') === 'mobile' ||
     (params.get('tier') !== 'desktop' && matchMedia('(pointer: coarse)').matches);
@@ -211,7 +211,7 @@ export class Stage {
     new ResizeObserver(() => this.resize()).observe(container);
     document.addEventListener('visibilitychange', () => this.invalidate());
     if (q.gtao) void this.enableGtao();
-    if (new URLSearchParams(location.search).get('perf') === '1') this.perfReadout();
+    if (pageParams().get('perf') === '1') this.perfReadout();
     requestAnimationFrame(this.frame);
   }
 
@@ -522,7 +522,7 @@ export interface HudHost {
 }
 /** URL of one of the demo pages, keeping theme/perf params and dropping focus state. */
 export function pageUrl(page: 'board' | 'world', extra: Record<string, string> = {}) {
-  const q = new URLSearchParams(location.search);
+  const q = pageParams();
   for (const k of ['focus', 'from', 'level']) q.delete(k);
   for (const [k, v] of Object.entries(extra)) q.set(k, v);
   const s = q.toString();
@@ -545,7 +545,7 @@ export function goWithFade(url: string) {
 }
 /** Fade in on arrival from another demo page. */
 export function fadeIn() {
-  if (!new URLSearchParams(location.search).has('from')) return;
+  if (!pageParams().has('from')) return;
   const f = document.createElement('div');
   f.className = 'fade on';
   mountRoot().appendChild(f);
@@ -580,13 +580,13 @@ export class Hud {
       '</span></div>' +
       '<nav class="seg" aria-label="Pages">' +
       '<a href="./index.html' +
-      location.search +
+      qs() +
       '" class="' +
       (page === 'board' ? 'on' : '') +
       '" aria-label="Factory board">' +
       ICONS.board +
       '</a><a href="./world.html' +
-      location.search +
+      qs() +
       '" class="' +
       (page === 'world' ? 'on' : '') +
       '" aria-label="World map">' +
@@ -605,13 +605,22 @@ export class Hud {
       '</button></div>';
     mountRoot().appendChild(top);
     this.top = top;
-    if (page === 'board' && new URLSearchParams(location.search).get('from') === 'world') {
+    // In the app the page switcher swaps views in place.
+    top.querySelectorAll<HTMLAnchorElement>('nav.seg a').forEach(
+      (a) =>
+        (a.onclick = (e) => {
+          if (!navHook) return;
+          e.preventDefault();
+          navHook(a.getAttribute('href')!);
+        }),
+    );
+    if (page === 'board' && pageParams().get('from') === 'world') {
       const back = document.createElement('a');
       back.className = 'back';
       back.setAttribute('aria-label', 'Back to the site on the map');
       back.innerHTML = ICONS.back;
       back.href = pageUrl('world', {
-        focus: 'site:' + (new URLSearchParams(location.search).get('site') ?? 'f1'),
+        focus: 'site:' + (pageParams().get('site') ?? 'f1'),
         level: '6',
       });
       back.onclick = (e) => {
@@ -760,6 +769,10 @@ export class Hud {
 let root: HTMLElement | null = null;
 let navHook: ((url: string) => void) | null = null;
 /** The element the HUD, sheets and labels mount into: the page body in the standalone pages, an overlay in the app. */
+const qs = () => {
+  const s = pageParams().toString();
+  return s ? '?' + s : '';
+};
 export const mountRoot = () => root ?? document.body;
 export function setMountRoot(el: HTMLElement | null) {
   root = el;
@@ -767,4 +780,41 @@ export function setMountRoot(el: HTMLElement | null) {
 /** In the app, page links (world.html / index.html?...) switch views in place instead of loading a page. */
 export function setNavHook(fn: ((url: string) => void) | null) {
   navHook = fn;
+}
+
+let params: URLSearchParams | null = null;
+/** The page's query (focus, site, view...): location.search on the standalone pages, set by the app overlay. */
+export const pageParams = () => params ?? new URLSearchParams(location.search);
+export function setPageParams(p: URLSearchParams | null) {
+  params = p;
+}
+
+// ---------- shared view state for map, board and Tree View ----------
+export type Grouping = 'place' | 'stage' | 'role' | 'mode' | 'origin' | 'bom' | 'used';
+export const GROUPINGS: { id: Grouping; name: string }[] = [
+  { id: 'place', name: 'Place' },
+  { id: 'stage', name: 'Stage' },
+  { id: 'role', name: 'Role' },
+  { id: 'mode', name: 'Transport' },
+  { id: 'origin', name: 'Inner / outer' },
+  { id: 'bom', name: 'Made of' },
+  { id: 'used', name: 'Used in' },
+];
+/** Flow-kind filter (the three roots), active System and Tree grouping, shared by every 3D view. */
+export const shared = {
+  flow: { matter: true, energy: true, information: true } as Record<
+    'matter' | 'energy' | 'information',
+    boolean
+  >,
+  system: null as string | null,
+  grouping: 'place' as Grouping,
+};
+const subs = new Set<() => void>();
+export function onShared(fn: () => void) {
+  subs.add(fn);
+  return () => void subs.delete(fn);
+}
+export function setShared(patch: Partial<typeof shared>) {
+  Object.assign(shared, patch);
+  for (const fn of [...subs]) fn();
 }

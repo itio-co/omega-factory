@@ -30,3 +30,10 @@ section of the same name. Load another file on top of the bundled ones with `?ya
 - **Layout:** grid snapping, no overlaps, belts don't cross walls, the flow chain connects.
 
 - **Void and origin:** conservation is checked inside the System; Void crossings are imports/exports. Inner/outer origin is derived per System (flows may override with `origin`/`destination`). Rates convert across time scales; declared `leadTime` is checked with Little's law.
+
+## Logic and content
+
+- **Game Logic is code; everything else is YAML.** The engine (TypeScript) holds generic rules only: morphism semantics, conservation, flow/stock and time math, unit and phase rules. Items, phases, units, BOMs, recipes, node kinds and their parameters, factories, Systems, regions and map placement, Void interfaces and prices, information systems, layouts and default view settings are content in these packs. `contentGuard.test.ts` fails when a pack id shows up as a literal in engine or UI code.
+- **Game Logic is not Information.** The engine is omniscient, free and instant and is never a flow. In-game Information is a flow kind (carrier, cost, latency, loss, stocks); in-world actors (ERP/WMS/MES, ledgers) only know messages that reached them. Packs define message types (information cargo); message instances (sender, receiver, carrier, size, sent/arrive time, loss) exist only at runtime. Information never changes the world directly; its effects are rules the engine applies (e.g. an IS `controls` outage stopping a site).
+- **Views show ground truth.** Map, board and Tree View are projections of engine state, not in-game Information. A view through an actor's IS comes later.
+- `parts.yaml` loads before `core.yaml`: BOMs (`bom`) and the bought-in hardware market (`void`). A later pack replaces a whole section.

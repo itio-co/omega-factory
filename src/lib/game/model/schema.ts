@@ -431,7 +431,8 @@ export const InfoSystem = z
           .strict(),
       )
       .default([]),
-    /** ERP/WMS/MES control Information to factories and warehouses; an outage degrades or stops them. */
+    /** ERP/WMS/MES control Information to factories and warehouses. The effect of an outage (degrade/stop) is
+     * applied by a Game Logic rule; the information flow itself never changes the factory. */
     controls: z
       .array(
         z
