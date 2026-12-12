@@ -16,6 +16,7 @@
         scenario,
         heldFor: s.heldFor,
         overrides: s.playOverrides,
+        line: s.line(),
         ignore: s.ignoreOverrides,
       }),
     })),

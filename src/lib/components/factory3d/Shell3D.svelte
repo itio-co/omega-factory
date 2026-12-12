@@ -71,6 +71,7 @@
         model: ACTIVE,
         scenario: sc,
         overrides: scopeState.playOverrides,
+        line: scopeState.line(),
         ignore: scopeState.ignoreOverrides,
       };
       const holds = sc.quests

@@ -14,7 +14,9 @@
     Object.keys(s.edits.counts).length +
       Object.keys(s.edits.moves).length +
       Object.keys(s.edits.rots ?? {}).length +
-      (s.edits.added ?? []).length >
+      (s.edits.added ?? []).length +
+      (s.edits.belts ?? []).length +
+      (s.edits.cut ?? []).length >
       0,
   );
   const count = (id: string, counted: boolean) => {
@@ -37,6 +39,25 @@
 </script>
 
 <div class="palette" role="toolbar" aria-label="Build" data-testid="build-palette">
+  <button
+    class="ico belt"
+    data-testid="palette-belt"
+    aria-label="Draw a belt"
+    title="Drag from a station output to a station input"
+    onpointerdown={(e) => {
+      e.preventDefault();
+      s.beginBelt?.(e);
+    }}
+    onclick={(e) => {
+      if (e.detail === 0) s.beginBelt?.(null);
+    }}
+  >
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M3 8h18M3 16h18M7 8v8M12 8v8M17 8v8" />
+      <path d="M18 4l3 3-3 3" transform="translate(0 5)" />
+    </svg>
+    <span class="nm">Belt</span>
+  </button>
   {#each types as m (m.id)}
     {@const g = glyph(m.id, m.name, m.kind)}
     <button
@@ -144,6 +165,9 @@
     color: #fff;
     font-size: 9px;
     line-height: 15px;
+  }
+  .ico.belt {
+    background: #e6e0cf;
   }
   .reset {
     flex: 0 0 34px;

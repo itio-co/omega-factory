@@ -8,6 +8,7 @@ import type { Model } from './load';
 import { isGate, layoutIssues, sectionRect, type Layout, type Machine } from './layoutRules';
 import { applyOverrides, type ScenarioT } from './scope';
 import { stripCount, withCount } from './names';
+import { applyBeltEdits } from './belts';
 
 export type Cell = [number, number];
 /** Quarter turns about the vertical axis. */
@@ -23,8 +24,12 @@ export type Edits = {
   moves: Record<string, Cell>;
   rots?: Record<string, Rot>;
   added?: Added[];
+  /** Belts the player drew (from > to, the item they carry). */
+  belts?: { from: string; to: string; res: string }[];
+  /** Belts the player removed, as 'from>to'. */
+  cut?: string[];
 };
-export const NO_EDITS: Edits = { counts: {}, moves: {}, rots: {}, added: [] };
+export const NO_EDITS: Edits = { counts: {}, moves: {}, rots: {}, added: [], belts: [], cut: [] };
 export const MAX_COUNT = 99;
 /** A placement waiting for Accept or Reject: a new station of a type, or an existing one moved or turned. */
 export type Pending =
@@ -40,6 +45,8 @@ export function normEdits(e: Partial<Edits> | null | undefined): Edits {
     moves: { ...(e?.moves ?? {}) },
     rots: { ...(e?.rots ?? {}) },
     added: (e?.added ?? []).map((a) => ({ ...a, cell: [a.cell[0], a.cell[1]] as Cell })),
+    belts: (e?.belts ?? []).map((b) => ({ ...b })),
+    cut: [...(e?.cut ?? [])],
   };
 }
 const addedOf = (e: Partial<Edits>, type: string) =>
@@ -451,5 +458,5 @@ export function layoutWith(
       ),
     };
   }
-  return L;
+  return applyBeltEdits(L, model, e);
 }

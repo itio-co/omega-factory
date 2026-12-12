@@ -7,7 +7,7 @@
 import { parseQty } from './physics';
 import type { Model } from './load';
 import { applyOverrides, type ScenarioT } from './scope';
-import { stationLoad, steadyState } from './line';
+import { stationLoad, steadyState, type LineResult } from './line';
 
 export type Goal = NonNullable<ScenarioT['quests']>[number];
 export type GoalObjective = Goal['objectives'][number];
@@ -47,6 +47,8 @@ export type GoalContext = {
   overrides?: ScenarioT['overrides'];
   /** Ignore the Scenario's own overrides (the player undid them). */
   ignore?: boolean;
+  /** The line as the belts on the plan connect it (player belts); omitted = the unconstrained line. */
+  line?: LineResult;
 };
 
 export function objectiveProgress(o: GoalObjective, ctx: GoalContext) {
@@ -83,7 +85,7 @@ export function objectiveProgress(o: GoalObjective, ctx: GoalContext) {
       complete: ok,
     };
   }
-  const perMin = steadyState(mm).outputPerMinute;
+  const perMin = (ctx.line ?? steadyState(mm)).outputPerMinute;
   const meets = o.op === '>=' ? perMin >= o.value - 1e-9 : perMin <= o.value + 1e-9;
   const need = seconds(o.hold);
   const held = need > 0 ? Math.min(ctx.heldFor ?? 0, need) : 0;

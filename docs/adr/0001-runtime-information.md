@@ -279,6 +279,17 @@ Inspired by Factorio's early electronic circuit chain (credit comment in the pac
 - **Scenarios.** `circuits-balanced` (240/min), `circuits-cable-starved` (cable assemblers count 3 -> 2: 160/min, cable is the bottleneck, its load is 150%), `circuits-upgrade` (assemblers 1.5x faster: still 240/min, because the furnaces now limit). They are listed in the default Scenario picker and load `packs/electronic-circuits.yaml` (served from `public/packs/`). The default model itself is unchanged.
 - **Utilization.** New Flame metric source `utilization` (YAML metric): a station's load against what its consumers would take at full capacity, in %. A belt whose supplier is loaded over 100% is drawn red.
 
+### No camera animation (2026-12-13)
+
+Camera changes snap instantly: reset view, focus on a station or plane from the Tree, the board intro, the World map fly-to, zoom-level changes and the physical/logical switch. OrbitControls damping is off, there is no idle auto-rotation, the globe has no drag inertia or zoom easing, and view changes do not fade. Drag and pinch still move the camera directly.
+
+### Belts and flow rates (2026-12-13)
+
+- **Belt palette icon**: arms belt drawing. Drag from a station output to a station input; the ghost belt is routed by the same router as the layout belts, green or red with a reason. Accept or Reject as for stations. In Build, tapping a belt (labels let taps through in Build) selects it: Remove, or drag an end to another station.
+- **Edits**: the Scenario edits gain the drawn belts and the removed belts ('from>to'). They are applied after station placement, so belts follow moved and placed stations.
+- **Connectivity**: the line is computed from the unconstrained steady state, then supply flows only along the belts on the plan, split by the machines each receiving station stands for. The outlet's inflow is the output. Quests read this line, so a removed belt can drop the output.
+- **Rates**: each belt carries its rate and capacity; labels use the time scale unit (s, h, otherwise min), thickness grows with the square root of the rate share, and the belt detail shows item, rate, capacity and utilization.
+
 ## Open questions
 
 - Time step: fixed tick per time level vs event-driven for messages.

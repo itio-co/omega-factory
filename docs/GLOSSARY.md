@@ -16,3 +16,8 @@
 - **Ghost**: a translucent copy of a machine shown while placing or moving it; green when the spot is free and on the floor, red when it is not. Nothing changes until Accept.
 - **Placement**: putting a new station of a type on a free tile (one more machine of that type, wired like it) or moving and turning an existing one. Saved as Scenario edits.
 - **Accept / Reject**: the two buttons next to a ghost. Accept (off while the ghost is red) writes the placement; Reject drops it and puts a moved station back.
+- **Belt ghost**: the translucent belt shown while drawing a belt from a station output to a station input, or re-dragging an existing one; green when valid, red with a reason when not. Nothing changes until Accept.
+- **Belt edits**: the belts the player drew or removed in a Scenario, saved with the other Scenario edits. They decide which belts are on the plan.
+- **Connectivity**: supply flows only along belts. A station that needs an item and has no input belt for it is starved, and so is everything downstream.
+- **Flow rate label**: the compact label on a belt with the rate it carries, in the time scale's unit. Belt thickness follows the rate.
+- **Camera snap**: camera changes (zoom, rotate view, focus, fly-to, view switch) happen at once, without animation.

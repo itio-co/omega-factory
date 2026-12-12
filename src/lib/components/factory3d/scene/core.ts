@@ -134,9 +134,6 @@ export class Stage {
   private composer: { render(): void; setSize(w: number, h: number): void } | null = null;
   private renders = 0;
   private lastInput = performance.now();
-  private introT = -1;
-  private introFrom = new THREE.Spherical();
-  private introTo = new THREE.Spherical();
   private fitSph = new THREE.Spherical();
   private panBox: { w: number; d: number } | null = null;
   private zoomRange = { min: 0.4, max: 1.3 };
@@ -194,16 +191,14 @@ export class Stage {
     this.applyTheme();
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.09;
+    // No camera animation (owner, 2026-12-13): no damping or inertia, no idle rotation.
+    this.controls.enableDamping = false;
     this.controls.minDistance = 7;
     this.controls.maxDistance = 95;
     this.controls.maxPolarAngle = 1.47;
-    this.controls.autoRotateSpeed = 0.35;
+    this.controls.autoRotate = false;
     this.controls.addEventListener('start', () => {
       this.lastInput = performance.now();
-      this.controls.autoRotate = false;
-      this.introT = -1;
     });
     this.controls.addEventListener('change', () => this.invalidate());
 
@@ -253,21 +248,13 @@ export class Stage {
     this.controls.maxDistance = this.fitSph.radius * this.zoomRange.max;
   }
 
-  private focusT = -1;
-  private focusFrom = new THREE.Vector3();
   private focusTo = new THREE.Vector3();
-  /** Glide the orbit target to a board point (camera moves with it), keeping the zoom. */
+  /** Move the orbit target to a board point at once (camera moves with it), keeping the zoom. */
   focusOn(x: number, y: number, z: number) {
     this.focusTo.set(x, y, z);
-    if (this.quality.reducedMotion) {
-      const d = this.focusTo.clone().sub(this.controls.target);
-      this.camera.position.add(d);
-      this.controls.target.copy(this.focusTo);
-      this.invalidate();
-      return;
-    }
-    this.focusFrom.copy(this.controls.target);
-    this.focusT = 0;
+    const d = this.focusTo.clone().sub(this.controls.target);
+    this.camera.position.add(d);
+    this.controls.target.copy(this.focusTo);
     this.invalidate();
   }
   /** Board extent in world units (width along x, depth along z) for camera fitting. */
@@ -276,7 +263,7 @@ export class Stage {
     this.resize();
   }
 
-  label(obj: THREE.Object3D, text: string, dot: string, lift: number, pick?: Pick) {
+  label(obj: THREE.Object3D, text: string, dot: string, lift: number, pick?: Pick, prio?: number) {
     const el = document.createElement('button');
     el.className = 'tag';
     el.innerHTML = '<i></i><span></span>';
@@ -285,11 +272,12 @@ export class Stage {
     if (pick) el.addEventListener('click', () => this.onPick(pick));
     else el.tabIndex = -1;
     this.labelLayer.appendChild(el);
-    this.labels.push({ el, obj, lift, prio: pick?.type === 'machine' ? 0 : 1 });
+    this.labels.push({ el, obj, lift, prio: prio ?? (pick?.type === 'machine' ? 0 : 1) });
     return el;
   }
 
-  fit(animate: boolean) {
+  /** Fit the whole board. Always instant: camera changes do not animate. */
+  fit(_animate = false) {
     const w = this.container.clientWidth || 1,
       h = this.container.clientHeight || 1;
     const aspect = w / h;
@@ -308,12 +296,7 @@ export class Stage {
     this.applyZoomRange();
     this.scene.fog = new THREE.Fog(this.palette.theme.colors.bg, dist * 1.5, dist * 3);
     this.controls.target.set(0, 0, 0);
-    if (animate && !this.quality.reducedMotion) {
-      this.introFrom.set(dist * 1.55, 0.35, azimuth - 1.1);
-      this.introTo.copy(this.fitSph);
-      this.introT = 0;
-      this.controls.enabled = false;
-    } else this.placeCamera(this.fitSph);
+    this.placeCamera(this.fitSph);
     this.invalidate();
   }
   private placeCamera(s: THREE.Spherical) {
@@ -372,7 +355,6 @@ export class Stage {
     el.addEventListener('pointerdown', (e) => {
       down = { x: e.clientX, y: e.clientY, t: performance.now() };
       this.lastInput = performance.now();
-      this.controls.autoRotate = false;
     });
     el.addEventListener('pointerup', (e) => {
       if (!down) return;
@@ -415,33 +397,6 @@ export class Stage {
     if (document.hidden) return;
     let need = this.dirty;
     this.dirty = false;
-    if (this.introT >= 0) {
-      this.introT = Math.min(1, this.introT + dt / 1.8);
-      const k = easeInOutCubic(this.introT);
-      const s = new THREE.Spherical(
-        THREE.MathUtils.lerp(this.introFrom.radius, this.introTo.radius, k),
-        THREE.MathUtils.lerp(this.introFrom.phi, this.introTo.phi, k),
-        THREE.MathUtils.lerp(this.introFrom.theta, this.introTo.theta, k),
-      );
-      this.placeCamera(s);
-      if (this.introT >= 1) {
-        this.introT = -1;
-        this.controls.enabled = true;
-      }
-      need = true;
-    }
-    if (this.focusT >= 0) {
-      this.focusT = Math.min(1, this.focusT + dt / 0.6);
-      const k = easeInOutCubic(this.focusT);
-      const nt = this.focusFrom.clone().lerp(this.focusTo, k);
-      this.camera.position.add(nt.clone().sub(this.controls.target));
-      this.controls.target.copy(nt);
-      if (this.focusT >= 1) this.focusT = -1;
-      need = true;
-    }
-    const idle = now - this.lastInput > 9000;
-    this.controls.autoRotate =
-      this.playing && idle && !this.quality.reducedMotion && this.introT < 0;
     if (this.controls.enabled && this.controls.update(dt)) need = true;
     if (this.panBox) {
       const hw = this.portrait ? this.panBox.d : this.panBox.w;
@@ -457,7 +412,6 @@ export class Stage {
         need = true;
       }
     }
-    if (this.controls.autoRotate) need = true;
     const t = now / 1000;
     for (const a of this.animators) if (a(dt, t)) need = true;
     if (!need) return;
@@ -547,34 +501,13 @@ export function pageUrl(page: 'board' | 'place' | 'world', extra: Record<string,
     (s ? '?' + s : '')
   );
 }
-/** Fade the page out, then go to the url. The next page fades in when it sees ?from=. */
+/** Go to another demo page at once. View changes do not animate (owner, 2026-12-13). */
 export function goWithFade(url: string) {
   if (navHook) return navHook(url);
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (reduced) {
-    location.href = url;
-    return;
-  }
-  const f = document.createElement('div');
-  f.className = 'fade';
-  mountRoot().appendChild(f);
-  void f.offsetWidth;
-  f.classList.add('on');
-  setTimeout(() => (location.href = url), 360);
+  location.href = url;
 }
-/** Fade in on arrival from another demo page. */
-export function fadeIn() {
-  if (!pageParams().has('from')) return;
-  const f = document.createElement('div');
-  f.className = 'fade on';
-  mountRoot().appendChild(f);
-  requestAnimationFrame(() =>
-    requestAnimationFrame(() => {
-      f.classList.remove('on');
-      setTimeout(() => f.remove(), 500);
-    }),
-  );
-}
+/** Kept for the scenes that call it on arrival: no fade, view changes do not animate. */
+export function fadeIn() {}
 
 export type SheetAction = { icon: keyof typeof ICONS; label: string; run: () => void };
 export class Hud {

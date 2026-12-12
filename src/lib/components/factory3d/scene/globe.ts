@@ -1199,7 +1199,6 @@ class Globe implements HudHost {
   }
   /** Open the page already at a row (for example coming back from the board). */
   focusAfterLoad(n: TreeNode) {
-    this.intro = false;
     const go = () => {
       if (!this.countries.length) return void setTimeout(go, 50);
       const n0 = n.kind === 'factory' ? (findNode(this.tree, 'site:' + n.ref) ?? n) : n;
@@ -1319,16 +1318,15 @@ class Globe implements HudHost {
     let d = t.lon - from.lon;
     d = ((((d + 180) % 360) + 360) % 360) - 180;
     t.lon = from.lon + d;
-    if (this.quality.reducedMotion) {
-      this.cam = { ...to };
-      this.tDist = to.dist;
-      this.setBlend(b1);
-      this.camDirty = true;
-      this.invalidate();
-      return;
-    }
-    this.tw = { t: 0, dur, from, to: t, b0: this.b, b1 };
+    // No camera animation (owner, 2026-12-13): every camera move lands at once.
+    void dur;
+    void from;
+    this.cam = { ...t };
+    this.tDist = t.dist;
+    this.setBlend(b1);
     this.vLon = this.vLat = 0;
+    this.camDirty = true;
+    this.lodWanted = true;
     this.invalidate();
   }
   fit(animate: boolean) {
@@ -1393,17 +1391,9 @@ class Globe implements HudHost {
       this.camDirty = true;
       return true;
     }
-    if (!this.dragging && (Math.abs(this.vLon) > 0.03 || Math.abs(this.vLat) > 0.03)) {
-      this.cam.lon += this.vLon * dt;
-      this.cam.lat += this.vLat * dt;
-      const f = Math.exp(-dt * 3.2);
-      this.vLon *= f;
-      this.vLat *= f;
-      this.camDirty = moving = true;
-      this.lodWanted = true;
-    }
-    if (Math.abs(this.tDist - this.cam.dist) > 0.0015 * this.cam.dist) {
-      this.cam.dist += (this.tDist - this.cam.dist) * (1 - Math.exp(-dt * 14));
+    // No drag inertia and no zoom easing: the camera follows the finger or wheel directly.
+    if (Math.abs(this.tDist - this.cam.dist) > 1e-9) {
+      this.cam.dist = this.tDist;
       this.camDirty = moving = true;
       this.lodWanted = true;
       this.updateNodes();
@@ -1492,7 +1482,7 @@ class Globe implements HudHost {
       (e) => {
         e.preventDefault();
         if (this.tw) return;
-        this.zoomBy(Math.exp(e.deltaY * 0.0013), false);
+        this.zoomBy(Math.exp(e.deltaY * 0.0013), true);
       },
       { passive: false },
     );
@@ -1735,7 +1725,6 @@ class Globe implements HudHost {
     this.invalidate();
   }
   private last = performance.now();
-  private intro = true;
   private disposed = false;
   /** Stop rendering and release the GPU context (the app unmounts the map). */
   dispose() {
@@ -1752,14 +1741,6 @@ class Globe implements HudHost {
     if (document.hidden) return;
     let need = this.dirty;
     this.dirty = false;
-    if (this.intro && this.countries.length && this.mode === 'physical' && !this.tw) {
-      this.intro = false;
-      if (!this.quality.reducedMotion) {
-        this.cam = { lon: 40, lat: 22, dist: 58 };
-        this.tDist = 58;
-        this.flyTo({ lon: 100.5, lat: 15, dist: 27 }, 1.8);
-      }
-    }
     if (this.snapT > 0 && this.nPtr === 0 && !this.tw) {
       this.snapT -= dt;
       if (this.snapT <= 0) this.snapNow();

@@ -803,3 +803,19 @@
 .ghosting .tag {
   pointer-events: none !important;
 }
+
+/* Belt flow-rate labels: compact, under the station labels in priority. */
+.f3d .ratelabel {
+  font-size: 10px;
+  padding: 1px 5px 1px 4px;
+  gap: 3px;
+  opacity: 0.92;
+}
+.f3d .ratelabel i {
+  width: 6px;
+  height: 6px;
+}
+/* In Build, taps reach the stations and belts under their labels. */
+.building .tag {
+  pointer-events: none !important;
+}

@@ -23,6 +23,7 @@ import {
   type Edits,
   type Pending,
 } from '../../game/model/placement';
+import { beltKey, checkBelt, connectedLine } from '../../game/model/belts';
 
 const KEY = 'omega.scenarios';
 type FlowRoot = keyof typeof shared.flow;
@@ -43,6 +44,8 @@ class ScopeState {
   edits = $state<Edits>(normEdits({}));
   /** The board registers how to start a ghost from the Build palette (a pointer that left a palette icon). */
   beginGhost: ((type: string, e: PointerEvent | null) => void) | null = null;
+  /** The board registers how to arm belt drawing from the Belt icon in the Build palette. */
+  beginBelt: ((e: PointerEvent | null) => void) | null = null;
   /** The one open panel next to the game: the Quests or the Build panel ('' = none). */
   panel = $state<'' | 'quests' | 'build'>('');
   /** The station the player tapped on the Floor Plan ('' = none). */
@@ -170,6 +173,48 @@ class ScopeState {
   /** Stations of a type on the plan: the type's own station plus the ones the player placed. */
   stationsOf(type: string) {
     return 1 + (this.edits.added ?? []).filter((a) => a.type === type).length;
+  }
+  /** The Floor Plan layout the player sees, synchronously (layoutWith on the active model). */
+  layoutNow() {
+    return layoutWith(ACTIVE, this.effective, this.edits);
+  }
+  /** True when the player drew or removed belts in this Scenario. */
+  get beltsEdited() {
+    return (this.edits.belts?.length ?? 0) + (this.edits.cut?.length ?? 0) > 0;
+  }
+  /** The line as the belts connect it: stations without an input belt get nothing. */
+  line() {
+    return connectedLine(ACTIVE, this.effective, this.layoutNow(), this.beltsEdited);
+  }
+  /** Accept a belt ghost: draw from > to, and drop the belt it replaces (a re-drag). */
+  async addBelt(from: string, to: string, replace?: string): Promise<string | null> {
+    const L = this.layoutNow();
+    const c = checkBelt(L, ACTIVE, from, to, replace);
+    if (c.why) return c.why;
+    const e = normEdits(this.edits);
+    const k = beltKey(from, to);
+    let cut = e.cut!.filter((x) => x !== k);
+    let belts = e.belts!.filter((b) => beltKey(b.from, b.to) !== k);
+    if (replace && replace !== k) {
+      belts = belts.filter((b) => beltKey(b.from, b.to) !== replace);
+      if (!cut.includes(replace)) cut = [...cut, replace];
+    }
+    // A model belt that was removed and is drawn again simply comes back.
+    const model = ACTIVE.layout.routes.some((r) => beltKey(r.from, r.to) === k);
+    if (!model) belts = [...belts, { from, to, res: c.res! }];
+    this.edits = { ...e, belts, cut };
+    await this.changed();
+    return null;
+  }
+  /** Remove a belt from the plan. */
+  async removeBelt(key: string) {
+    const e = normEdits(this.edits);
+    this.edits = {
+      ...e,
+      belts: e.belts!.filter((b) => beltKey(b.from, b.to) !== key),
+      cut: e.cut!.includes(key) ? e.cut! : [...e.cut!, key],
+    };
+    await this.changed();
   }
   /** Drop the player's changes in this Scenario. */
   async resetEdits() {

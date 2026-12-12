@@ -204,6 +204,8 @@ describe('turning a station', () => {
       moves: {},
       rots: {},
       added: [],
+      belts: [],
+      cut: [],
     });
   });
 });
