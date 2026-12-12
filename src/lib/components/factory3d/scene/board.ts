@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { ACTIVE } from '../../../game/model/active';
+import { MOVER_HIDE_BELOW, levelRate, moverOpacity, sampleMovers } from '../movers';
+import { view } from '../view.svelte';
 import {
+  mountRoot,
   G,
   Hud,
   Stage,
@@ -496,11 +500,108 @@ export function startBoard(container: HTMLElement) {
     packets.instanceMatrix.needsUpdate = true;
   };
   placePackets(reduced ? 1 : 0);
+  // Movers vs routes (decision 61): routes are the default; packets and forklifts show only when time is slow enough.
+  const packetMat = packets.material as THREE.MeshStandardMaterial;
+  packetMat.transparent = true;
+  let moverAlpha = 0;
+  let moverTime = { time: 's' as import('../../../game/model/time').TimeLevel, rate: 1 };
+  const setMoverTime = (time: import('../../../game/model/time').TimeLevel) =>
+    (moverTime = { time, rate: levelRate(time) });
+  // YAML paths: forklift, conveyor and pedestrian routes of this Floor Plan, drawn as lines with direction arrows.
+  const pathGroup = new THREE.Group();
+  root.add(pathGroup);
+  const pathColour: Record<string, string> = {
+    forklift: '#d9822b',
+    conveyor: '#4a7fc1',
+    pedestrian: '#4f9d69',
+  };
+  const forklifts: { curve: THREE.CatmullRomCurve3; len: number; n: number }[] = [];
+  for (const pth of ACTIVE.factory.paths) {
+    const pts = pth.points.map(([x, z]) => new THREE.Vector3(x, BELT_Y + 0.12, z));
+    if (pts.length < 2) continue;
+    const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0);
+    const colour = pathColour[pth.kind] ?? '#7d846f';
+    const mat = new THREE.MeshStandardMaterial({
+      color: colour,
+      roughness: 0.6,
+      transparent: true,
+      opacity: 0.85,
+    });
+    pathGroup.add(
+      new THREE.Mesh(
+        new THREE.TubeGeometry(
+          curve,
+          Math.max(8, pts.length * 6),
+          0.05 + Math.min(0.12, (pth.capacity ?? 0.2) * 0.3),
+          6,
+          false,
+        ),
+        mat,
+      ),
+    );
+    const len = curve.getLength();
+    for (let d = 1.2; d < len - 0.3; d += 2.4) {
+      const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.42, 8), mat);
+      const at = curve.getPointAt(d / len);
+      const dir = curve.getTangentAt(d / len);
+      arrow.position.copy(at);
+      arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+      pathGroup.add(arrow);
+    }
+    if (pth.kind === 'forklift')
+      forklifts.push({
+        curve,
+        len,
+        n: Math.max(1, Math.min(6, Math.round((pth.capacity ?? 0.05) * 40))),
+      });
+  }
+  const fk: { f: (typeof forklifts)[number]; off: number }[] = forklifts.flatMap((f, i) =>
+    sampleMovers(f.n, 'forklift:' + i).map((off) => ({ f, off })),
+  );
+  const fkMesh = new THREE.InstancedMesh(
+    G.rbox(0.5, 0.45, 0.8, 0.08),
+    new THREE.MeshStandardMaterial({ color: '#d9822b', roughness: 0.5, transparent: true }),
+    Math.max(1, fk.length),
+  );
+  root.add(fkMesh);
+  const fkTan = new THREE.Vector3();
+  const applyMovers = (dt: number) => {
+    const target = moverOpacity({
+      physical: true,
+      deepZoom: true,
+      time: moverTime.time,
+      simSecondsPerSecond: moverTime.rate,
+      speed: 0.2,
+      routeLength: 1,
+      frameSeconds: Math.min(0.05, dt || 1 / 60),
+    });
+    moverAlpha += (target - moverAlpha) * Math.min(1, dt * 6 || 1);
+    const show = moverAlpha > MOVER_HIDE_BELOW && shared.flow.matter;
+    packets.visible = show;
+    packetMat.opacity = moverAlpha;
+    fkMesh.visible = show && fk.length > 0;
+    (fkMesh.material as THREE.MeshStandardMaterial).opacity = moverAlpha;
+    fk.forEach(({ f, off }, i) => {
+      const u = (phase * 0.06 + off) % 1;
+      f.curve.getPointAt(u, pos);
+      f.curve.getTangentAt(u, fkTan);
+      pos.y += 0.3;
+      mtx.makeRotationY(Math.atan2(fkTan.x, fkTan.z)).setPosition(pos);
+      mtx.scale(new THREE.Vector3(1, 1, 1));
+      fkMesh.setMatrixAt(i, mtx);
+    });
+    fkMesh.instanceMatrix.needsUpdate = true;
+    const rootEl = mountRoot().matches?.('[data-testid=factory3d]')
+      ? (mountRoot() as HTMLElement)
+      : mountRoot().querySelector<HTMLElement>('[data-testid=factory3d]');
+    if (rootEl)
+      rootEl.dataset.movers = target > MOVER_HIDE_BELOW && shared.flow.matter ? 'on' : 'off';
+  };
   // Flow-kind filter: belts and their packets are the Matter layer of the board.
   const applyFlow = () => {
     const on = shared.flow.matter;
     for (const r of routes) r.mesh.visible = on;
-    packets.visible = on;
+    packets.visible = on && moverAlpha > MOVER_HIDE_BELOW;
     stage.invalidate();
   };
   const offShared = onShared(applyFlow);
@@ -531,12 +632,15 @@ export function startBoard(container: HTMLElement) {
       for (const b of built.values()) b.tick?.(t);
       phase += dt;
       placePackets(1);
+
       busy = true;
     }
     if (ring.visible && !reduced) {
       ring.scale.setScalar(1 + Math.sin(t * 4) * 0.04);
       busy = true;
     }
+    setMoverTime(view.time);
+    applyMovers(dt);
     return busy;
   });
 

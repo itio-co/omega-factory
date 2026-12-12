@@ -19,6 +19,8 @@ import {
   shared,
 } from './core';
 import { RouteLayer } from './routeLayer';
+import { MOVER_HIDE_BELOW, levelRate, moverOpacity } from '../movers';
+import { view } from '../view.svelte';
 import { quotient, type Arrow, type Obj } from '../../../game/model/category';
 import { ACTIVE } from '../../../game/model/active';
 import { SITE_UNITS, buildSite } from './siteLayer';
@@ -697,7 +699,7 @@ class Globe implements HudHost {
         shared.flow[e.def.root] &&
         !(lg && (this.clustered(e.def.from) || this.clustered(e.def.to)));
       e.mesh.visible = v;
-      for (const p of e.packets) p.visible = v;
+      for (const p of e.packets) p.visible = v && this.moverAlpha > MOVER_HIDE_BELOW;
     }
     if (!this.aggGroup.parent) this.net.add(this.aggGroup);
     this.aggGroup.visible = lg && this.b > 0.5 && !this.logTw;
@@ -781,12 +783,34 @@ class Globe implements HudHost {
       e.mesh.geometry = new THREE.TubeGeometry(e.curve, 48, r, 6, false);
     }
   }
+  private moverAlpha = 0;
   private placePackets(dt: number) {
     this.phase += this.playing ? dt : 0;
     const pos = new THREE.Vector3(),
       tan = new THREE.Vector3();
     const size = THREE.MathUtils.lerp(0.12 + 0.2 * this.zoomK(), 0.55, this.b);
-    if (this.routes.group.visible) this.routes.place(this.phase, 0.22 + 0.34 * this.zoomK());
+    if (this.routes.group.visible) {
+      // Movers vs routes (decision 61): ships, trucks, trains and planes show individually only in the Physical view,
+      // at close zoom, when time is slow enough; otherwise only the routes (thickness = volume, colour = congestion).
+      const target = moverOpacity({
+        physical: this.mode === 'physical' && this.b < 0.01,
+        deepZoom: this.level >= 5,
+        time: view.time,
+        simSecondsPerSecond: levelRate(view.time),
+        speed: 1.5,
+        routeLength: 5,
+        frameSeconds: Math.min(0.05, dt || 1 / 60),
+      });
+      this.moverAlpha += (target - this.moverAlpha) * Math.min(1, dt * 6);
+      this.routes.setMoverAlpha(this.moverAlpha > MOVER_HIDE_BELOW ? this.moverAlpha : 0);
+      const rootEl = mountRoot().matches?.('[data-testid=factory3d]')
+        ? (mountRoot() as HTMLElement)
+        : mountRoot().querySelector<HTMLElement>('[data-testid=factory3d]');
+      if (rootEl)
+        rootEl.dataset.movers =
+          target > MOVER_HIDE_BELOW && this.routes.group.visible ? 'on' : 'off';
+      this.routes.place(this.phase, 0.22 + 0.34 * this.zoomK());
+    }
     if (this.b <= 0.15) return;
     for (const e of this.edges) {
       const speed = THREE.MathUtils.lerp(2.2, 3.2, this.b);

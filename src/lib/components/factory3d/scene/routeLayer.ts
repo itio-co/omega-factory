@@ -3,6 +3,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Palette } from './core';
 import { lonLatToVec } from './geo';
 import { EDGE_ROUTES, MODES, usedHubs, type Mode, type Segment } from './routes';
+import { MOVER_HIDE_BELOW } from '../movers';
+import { EDGES } from './worldData';
 
 /**
  * The World map's Physical routes: real roads, sea lanes, rail corridors and air arcs, one tube per segment,
@@ -110,6 +112,10 @@ type SegObj = {
   seg: Segment;
   track: Track;
   mesh: THREE.Mesh;
+  /** Route style: radius from volume per time, congestion 0..1 from colour. */
+  radius: number;
+  cong: number;
+  arrows: THREE.Mesh[];
   pts: THREE.Vector3[];
 };
 type Vehicle = { so: SegObj; off: number };
@@ -148,8 +154,30 @@ export class RouteLayer {
           palette.mat(MODE_ROLE[seg.mode], { rough: 0.5 }),
         );
         mesh.frustumCulled = false;
+        mesh.material = (mesh.material as THREE.MeshStandardMaterial).clone();
         this.group.add(mesh);
-        const so: SegObj = { edge, idx, seg, track, mesh, pts: track.pts };
+        const arrows: THREE.Mesh[] = [];
+        for (const f of [0.3, 0.7]) {
+          const at = track.getPoint(f),
+            tan = track.getTangent(f).normalize();
+          const cone = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.14, 8), mesh.material);
+          cone.position.copy(at);
+          cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tan);
+          cone.frustumCulled = false;
+          arrows.push(cone);
+          this.group.add(cone);
+        }
+        const so: SegObj = {
+          edge,
+          idx,
+          seg,
+          track,
+          mesh,
+          pts: track.pts,
+          radius: WIDTH[seg.mode],
+          cong: 0,
+          arrows,
+        };
         this.segs.push(so);
         const n = Math.max(1, Math.min(MAX_VEHICLES[seg.mode], Math.round(track.len / 5)));
         for (let k = 0; k < n; k++) this.vehicles[seg.mode].push({ so, off: k / n });
@@ -179,9 +207,43 @@ export class RouteLayer {
     this.place(0, 0.5);
   }
 
+  /** Opacity of individual vehicles (ships, trucks, trains, planes) under the movers-vs-routes rule. */
+  moverAlpha = 1;
+  setMoverAlpha(a: number) {
+    this.moverAlpha = a;
+    for (const m of MODES) this.meshes[m].visible = a > MOVER_HIDE_BELOW;
+  }
+  /**
+   * Routes are the default picture: thickness = volume per time of the flow on the segment, colour = congestion
+   * (green free, amber busy, red congested). Congestion is the share of the busiest segment's volume, a stand-in
+   * until capacity per lane is content.
+   */
+  styleRoutes() {
+    const vol = (edge: string) => EDGES.find((e) => e.from + '-' + e.to === edge)?.vol ?? 0;
+    const vols = this.segs.map((s) => vol(s.edge));
+    const top = Math.max(1e-9, ...vols);
+    this.segs.forEach((so, i) => {
+      const v = vols[i];
+      so.cong = v / top;
+      const r = WIDTH[so.seg.mode] * (0.6 + 1.2 * Math.sqrt(so.cong));
+      if (Math.abs(r - so.radius) > 1e-4) {
+        so.radius = r;
+        so.mesh.geometry.dispose();
+        so.mesh.geometry = new THREE.TubeGeometry(so.track, 48, r, 5, false);
+      }
+      const mat = so.mesh.material as THREE.MeshStandardMaterial;
+      mat.color.set(so.cong < 0.5 ? '#4f9d69' : so.cong < 0.8 ? '#d9a12b' : '#c0392b');
+      for (const a of so.arrows) a.visible = so.mesh.visible;
+    });
+  }
+
   /** World and Continent levels show the main trunk routes only; closer levels show everything. */
   setDetail(full: boolean) {
-    for (const so of this.segs) so.mesh.visible = full || so.seg.km >= 800;
+    for (const so of this.segs) {
+      so.mesh.visible = full || so.seg.km >= 800;
+      for (const a of so.arrows) a.visible = so.mesh.visible;
+    }
+    this.styleRoutes();
     this.hubMesh.visible = full;
   }
 
@@ -220,7 +282,7 @@ export class RouteLayer {
           size *
             Math.min(1, u / 0.04, (1 - u) / 0.04) *
             (mode === 'air' ? 0.9 : 1) *
-            (v.so.mesh.visible ? 1 : 0) +
+            (v.so.mesh.visible ? this.moverAlpha : 0) +
           1e-4;
         m.makeBasis(
           right.multiplyScalar(s),
