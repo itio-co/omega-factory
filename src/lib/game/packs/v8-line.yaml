@@ -1,0 +1,298 @@
+# V8 production line (example pack, interop data demo). Inspired by a V8 engine line built from NVIDIA SimReady assets
+# in a post by @konstantinsaifo. Game-level only: the engine stays statistical; the `interop` fields exist so the line
+# can be exported later (OpenUSD / Isaac Sim, glTF, URDF, AAS). Asset URIs are PLACEHOLDERS, not verified paths.
+# It replaces the `factory` section, so load it instead of factory.yaml: [parts, core, v8-line, world].
+# The line carries `frame` (the engine block) end to end until station-specific cargo can be merged by id.
+omega: 1
+factory:
+  id: v8-line-01
+  site: f1
+  name: V8 line 01
+  takt: 14 s # the line the Yamazumi chart compares station work against
+  stage: { upAxis: Y, metersPerCell: 1 }
+  interior: { x0: -16, x1: 16, z0: -6, z1: 6 }
+  sections:
+    - { id: line, name: V8 line, origin: [ -15, -5 ], size: [ 30, 10 ], cell: 1, elev: 0, tint: planeA }
+  components:
+    - { id: in, type: port, model: import, name: Block intake, gate: inlet, cell: [ -16, 0 ], size: [ 1, 2 ], rot: 1, input: frame, output: frame, rate: 0.1/s, note: Raw engine blocks arrive here. }
+    - id: cellpack
+      type: machine
+      model: assembler
+      name: Cell packs
+      section: line
+      cell: [ -14, -1 ]
+      size: [ 2, 2 ]
+      rot: 0
+      input: frame
+      output: frame
+      rate: 0.100/s
+      demand: 0.2 MW
+      note: "Station 1: battery-cell packs loaded onto the block carrier."
+      tasks: [ { id: fetch, kind: auxiliary, time: 2 s }, { id: place-packs, kind: robot, time: 6 s }, { id: secure, kind: main, time: 2 s } ]
+      interop:
+        uid: V8_cellpack
+        class: robot
+        assets: { usd: "PLACEHOLDER://simready/robot.usd", gltf: "PLACEHOLDER://web/robot.glb", urdf: "PLACEHOLDER://robots/arm_6dof.urdf" }
+        pose: { pos: [ -13, 0, 0 ], rot: [ 0, 0, 0, 1 ] }
+        physics:
+          mass: 850
+          dims: [ 2, 2.2, 2 ]
+          collision: box
+          joints:
+            - { id: base, type: revolute, axis: [ 0, 1, 0 ], limit: [ -3.14, 3.14 ], maxSpeed: 2.0, maxForce: 900 }
+            - { id: shoulder, type: revolute, axis: [ 0, 0, 1 ], limit: [ -1.5, 1.5 ], maxSpeed: 1.5, maxForce: 1200 }
+        logic:
+          morphism: cellpack
+          cycleTime: 10 s
+          inputs: [ frame ]
+          outputs: [ frame ]
+          states: [ idle, working, blocked, fault ]
+          transitions:
+            - { from: idle, to: working, on: block_in }
+            - { from: working, to: idle, on: block_out }
+            - { from: working, to: blocked, on: downstream_full }
+            - { from: blocked, to: working, on: downstream_free }
+            - { from: working, to: fault, on: fault }
+    - id: alternator
+      type: machine
+      model: assembler
+      name: Alternator
+      section: line
+      cell: [ -10, -1 ]
+      size: [ 2, 2 ]
+      rot: 0
+      input: frame
+      output: frame
+      rate: 0.083/s
+      demand: 0.2 MW
+      note: "Station 2."
+      tasks: [ { id: pick, kind: robot, time: 3 s }, { id: mount, kind: robot, time: 6 s }, { id: bolt, kind: main, time: 3 s, ergo: medium } ]
+      interop:
+        uid: V8_alternator
+        class: robot
+        assets: { usd: "PLACEHOLDER://simready/robot.usd", gltf: "PLACEHOLDER://web/robot.glb", urdf: "PLACEHOLDER://robots/arm_6dof.urdf" }
+        pose: { pos: [ -9, 0, 0 ], rot: [ 0, 0, 0, 1 ] }
+        physics:
+          mass: 850
+          dims: [ 2, 2.2, 2 ]
+          collision: box
+          joints:
+            - { id: base, type: revolute, axis: [ 0, 1, 0 ], limit: [ -3.14, 3.14 ], maxSpeed: 2.0, maxForce: 900 }
+            - { id: shoulder, type: revolute, axis: [ 0, 0, 1 ], limit: [ -1.5, 1.5 ], maxSpeed: 1.5, maxForce: 1200 }
+        logic:
+          morphism: alternator
+          cycleTime: 12 s
+          inputs: [ frame ]
+          outputs: [ frame ]
+          states: [ idle, working, blocked, fault ]
+          transitions:
+            - { from: idle, to: working, on: block_in }
+            - { from: working, to: idle, on: block_out }
+            - { from: working, to: blocked, on: downstream_full }
+            - { from: blocked, to: working, on: downstream_free }
+            - { from: working, to: fault, on: fault }
+    - id: frontdrive
+      type: machine
+      model: assembler
+      name: Front drive
+      section: line
+      cell: [ -6, -1 ]
+      size: [ 2, 2 ]
+      rot: 0
+      input: frame
+      output: frame
+      rate: 0.056/s
+      demand: 0.2 MW
+      note: "Station 3. Bottleneck in the reference screenshot (slowest station)."
+      tasks: [ { id: pick, kind: robot, time: 4 s }, { id: align, kind: robot, time: 6 s }, { id: fasten, kind: main, time: 6 s, ergo: high }, { id: walk, kind: walking, time: 2 s } ]
+      interop:
+        uid: V8_frontdrive
+        class: robot
+        assets: { usd: "PLACEHOLDER://simready/robot.usd", gltf: "PLACEHOLDER://web/robot.glb", urdf: "PLACEHOLDER://robots/arm_6dof.urdf" }
+        pose: { pos: [ -5, 0, 0 ], rot: [ 0, 0, 0, 1 ] }
+        physics:
+          mass: 850
+          dims: [ 2, 2.2, 2 ]
+          collision: box
+          joints:
+            - { id: base, type: revolute, axis: [ 0, 1, 0 ], limit: [ -3.14, 3.14 ], maxSpeed: 2.0, maxForce: 900 }
+            - { id: shoulder, type: revolute, axis: [ 0, 0, 1 ], limit: [ -1.5, 1.5 ], maxSpeed: 1.5, maxForce: 1200 }
+        logic:
+          morphism: frontdrive
+          cycleTime: 18 s
+          inputs: [ frame ]
+          outputs: [ frame ]
+          states: [ idle, working, blocked, fault ]
+          transitions:
+            - { from: idle, to: working, on: block_in }
+            - { from: working, to: idle, on: block_out }
+            - { from: working, to: blocked, on: downstream_full }
+            - { from: blocked, to: working, on: downstream_free }
+            - { from: working, to: fault, on: fault }
+    - id: flywheel
+      type: machine
+      model: assembler
+      name: Flywheel
+      section: line
+      cell: [ -2, -1 ]
+      size: [ 2, 2 ]
+      rot: 0
+      input: frame
+      output: frame
+      rate: 0.091/s
+      demand: 0.2 MW
+      note: "Station 4."
+      tasks: [ { id: pick, kind: robot, time: 3 s }, { id: mount, kind: robot, time: 6 s }, { id: torque, kind: main, time: 2 s } ]
+      interop:
+        uid: V8_flywheel
+        class: robot
+        assets: { usd: "PLACEHOLDER://simready/robot.usd", gltf: "PLACEHOLDER://web/robot.glb", urdf: "PLACEHOLDER://robots/arm_6dof.urdf" }
+        pose: { pos: [ -1, 0, 0 ], rot: [ 0, 0, 0, 1 ] }
+        physics:
+          mass: 850
+          dims: [ 2, 2.2, 2 ]
+          collision: box
+          joints:
+            - { id: base, type: revolute, axis: [ 0, 1, 0 ], limit: [ -3.14, 3.14 ], maxSpeed: 2.0, maxForce: 900 }
+            - { id: shoulder, type: revolute, axis: [ 0, 0, 1 ], limit: [ -1.5, 1.5 ], maxSpeed: 1.5, maxForce: 1200 }
+        logic:
+          morphism: flywheel
+          cycleTime: 11 s
+          inputs: [ frame ]
+          outputs: [ frame ]
+          states: [ idle, working, blocked, fault ]
+          transitions:
+            - { from: idle, to: working, on: block_in }
+            - { from: working, to: idle, on: block_out }
+            - { from: working, to: blocked, on: downstream_full }
+            - { from: blocked, to: working, on: downstream_free }
+            - { from: working, to: fault, on: fault }
+    - id: oilfill
+      type: machine
+      model: assembler
+      name: Oil fill
+      section: line
+      cell: [ 2, -1 ]
+      size: [ 2, 2 ]
+      rot: 0
+      input: frame
+      output: frame
+      rate: 0.111/s
+      demand: 0.2 MW
+      note: "Station 5."
+      tasks: [ { id: connect, kind: auxiliary, time: 2 s }, { id: fill, kind: main, time: 6 s }, { id: disconnect, kind: auxiliary, time: 1 s } ]
+      interop:
+        uid: V8_oilfill
+        class: filler
+        assets: { usd: "PLACEHOLDER://simready/filler.usd", gltf: "PLACEHOLDER://web/filler.glb" }
+        pose: { pos: [ 3, 0, 0 ], rot: [ 0, 0, 0, 1 ] }
+        physics:
+          mass: 1200
+          dims: [ 2, 2.2, 2 ]
+          collision: box
+        logic:
+          morphism: oilfill
+          cycleTime: 9 s
+          inputs: [ frame ]
+          outputs: [ frame ]
+          states: [ idle, working, blocked, fault ]
+          transitions:
+            - { from: idle, to: working, on: block_in }
+            - { from: working, to: idle, on: block_out }
+            - { from: working, to: blocked, on: downstream_full }
+            - { from: blocked, to: working, on: downstream_free }
+            - { from: working, to: fault, on: fault }
+    - id: coldtest
+      type: machine
+      model: assembler
+      name: Cold test
+      section: line
+      cell: [ 6, -1 ]
+      size: [ 2, 2 ]
+      rot: 0
+      input: frame
+      output: frame
+      rate: 0.071/s
+      demand: 0.2 MW
+      note: "Station 6: a test stand, modelled as a meter on the line."
+      tasks: [ { id: hook-up, kind: auxiliary, time: 4 s }, { id: run, kind: main, time: 8 s }, { id: unhook, kind: auxiliary, time: 2 s } ]
+      interop:
+        uid: V8_coldtest
+        class: test_stand
+        assets: { usd: "PLACEHOLDER://simready/test_stand.usd", gltf: "PLACEHOLDER://web/test_stand.glb" }
+        pose: { pos: [ 7, 0, 0 ], rot: [ 0, 0, 0, 1 ] }
+        physics:
+          mass: 1200
+          dims: [ 2, 2.2, 2 ]
+          collision: box
+        logic:
+          morphism: coldtest
+          cycleTime: 14 s
+          inputs: [ frame ]
+          outputs: [ frame ]
+          states: [ idle, working, blocked, fault ]
+          transitions:
+            - { from: idle, to: working, on: block_in }
+            - { from: working, to: idle, on: block_out }
+            - { from: working, to: blocked, on: downstream_full }
+            - { from: blocked, to: working, on: downstream_free }
+            - { from: working, to: fault, on: fault }
+    - id: inspection
+      type: machine
+      model: assembler
+      name: Final inspection
+      section: line
+      cell: [ 10, -1 ]
+      size: [ 2, 2 ]
+      rot: 0
+      input: frame
+      output: frame
+      rate: 0.125/s
+      demand: 0.2 MW
+      note: "Station 7: passes or rejects each engine block."
+      tasks: [ { id: visual, kind: main, time: 5 s, ergo: low }, { id: record, kind: auxiliary, time: 2 s } ]
+      interop:
+        uid: V8_inspection
+        class: inspection_cell
+        assets: { usd: "PLACEHOLDER://simready/inspection_cell.usd", gltf: "PLACEHOLDER://web/inspection_cell.glb" }
+        pose: { pos: [ 11, 0, 0 ], rot: [ 0, 0, 0, 1 ] }
+        physics:
+          mass: 1200
+          dims: [ 2, 2.2, 2 ]
+          collision: box
+        logic:
+          morphism: inspection
+          cycleTime: 8 s
+          inputs: [ frame ]
+          outputs: [ frame ]
+          states: [ idle, working, blocked, fault ]
+          transitions:
+            - { from: idle, to: working, on: block_in }
+            - { from: working, to: idle, on: block_out }
+            - { from: working, to: blocked, on: downstream_full }
+            - { from: blocked, to: working, on: downstream_free }
+            - { from: working, to: fault, on: fault }
+    - { id: pwr, type: utility, model: power, name: Power unit, section: line, cell: [ -15, 3 ], size: [ 1, 1 ], rot: 0, input: power, output: power, rate: 3 MW, node: splitter, loss: 0.02, ratios: { cellpack: 0.15, alternator: 0.15, frontdrive: 0.15, flywheel: 0.15, oilfill: 0.15, coldtest: 0.15, inspection: 0.1 }, note: Grid feed split to the stations. }
+    - { id: out, type: port, model: export, name: Block outlet, gate: outlet, cell: [ 16, 0 ], size: [ 1, 2 ], rot: 1, input: frame, output: frame, rate: 0.1/s, note: Inspected engine blocks leave here. }
+  flows:
+    - { from: in, to: cellpack, cargo: frame, path: [ [ -16, 0 ], [ -14, 0 ] ], rate: 0.1 }
+    - { from: cellpack, to: alternator, cargo: frame, path: [ [ -12, 0 ], [ -10, 0 ] ], rate: 0.1 }
+    - { from: alternator, to: frontdrive, cargo: frame, path: [ [ -8, 0 ], [ -6, 0 ] ], rate: 0.1 }
+    - { from: frontdrive, to: flywheel, cargo: frame, path: [ [ -4, 0 ], [ -2, 0 ] ], rate: 0.1 }
+    - { from: flywheel, to: oilfill, cargo: frame, path: [ [ 0, 0 ], [ 2, 0 ] ], rate: 0.1 }
+    - { from: oilfill, to: coldtest, cargo: frame, path: [ [ 4, 0 ], [ 6, 0 ] ], rate: 0.1 }
+    - { from: coldtest, to: inspection, cargo: frame, path: [ [ 8, 0 ], [ 10, 0 ] ], rate: 0.1 }
+    - { from: inspection, to: out, cargo: frame, path: [ [ 12, 0 ], [ 16, 0 ] ], rate: 0.1 }
+    - { from: grid, to: pwr, cargo: power, rate: 3 }
+    - { from: pwr, to: cellpack, cargo: power, rate: 0.42 }
+    - { from: pwr, to: alternator, cargo: power, rate: 0.42 }
+    - { from: pwr, to: frontdrive, cargo: power, rate: 0.42 }
+    - { from: pwr, to: flywheel, cargo: power, rate: 0.42 }
+    - { from: pwr, to: oilfill, cargo: power, rate: 0.42 }
+    - { from: pwr, to: coldtest, cargo: power, rate: 0.42 }
+    - { from: pwr, to: inspection, cargo: power, rate: 0.28 }
+  chain: [ in, cellpack, alternator, frontdrive, flywheel, oilfill, coldtest, inspection, out ]
+  paths:
+    - { id: belt-main, kind: conveyor, points: [ [ -15, 0 ], [ 16, 0 ] ], width: 0.8, oneWay: true, capacity: 0.5, speed: 0.4, uid: V8_belt_main }
+    - { id: forklift-1, kind: forklift, points: [ [ -15, -4 ], [ 15, -4 ], [ 15, 4 ], [ -15, 4 ] ], width: 2.5, oneWay: true, capacity: 0.05, speed: 2.5, uid: V8_forklift_1 }
+    - { id: walk-1, kind: pedestrian, points: [ [ -15, 5 ], [ 15, 5 ] ], width: 1.2, oneWay: false, speed: 1.3 }

@@ -279,6 +279,78 @@ function rules(m: Omit<Model, 'C' | 'layout'>, layout: Layout, C: Cat): Issue[] 
   // Factory references.
   const f = m.factory;
   const compIds = new Set(f.components.map((c) => c.id));
+  // Interop (export-only) data: stable ids, an explicit stage frame, logic bound to real cargo and components.
+  const uids = new Set<string>();
+  const claim = (u: string | undefined, P: (string | number)[]) => {
+    if (!u) return;
+    if (uids.has(u)) e('duplicate interop uid ' + u, P);
+    uids.add(u);
+  };
+  const timeOf = (v: string | number) => {
+    try {
+      const q = parseQty(String(v));
+      return q.dim === 'time' ? q.v : null;
+    } catch {
+      return null;
+    }
+  };
+  if (f.takt !== undefined && timeOf(f.takt) === null)
+    e('factory takt must be a time, e.g. "12 s"', ['factory', 'takt']);
+  f.components.forEach((c, i) => {
+    const tids = new Set<string>();
+    for (const t of c.tasks ?? []) {
+      if (tids.has(t.id))
+        e(c.id + ': duplicate task ' + t.id, ['factory', 'components', i, 'tasks']);
+      tids.add(t.id);
+      if (timeOf(t.time) === null)
+        e(c.id + ': task ' + t.id + ' time must be a time, e.g. "3 s"', [
+          'factory',
+          'components',
+          i,
+          'tasks',
+        ]);
+    }
+    if (f.takt !== undefined && c.tasks?.length) {
+      const sum = c.tasks.reduce((s, t) => s + (timeOf(t.time) ?? 0), 0);
+      if (sum > (timeOf(f.takt) ?? Infinity))
+        e(
+          c.id + ': element tasks take ' + sum + ' s, over the takt time (bottleneck)',
+          ['factory', 'components', i, 'tasks'],
+          'warning',
+        );
+    }
+    const x = c.interop;
+    if (!x) return;
+    const P = ['factory', 'components', i, 'interop'];
+    claim(x.uid, [...P, 'uid']);
+    if (!f.stage) e(c.id + ': interop needs factory.stage (explicit up axis and units)', P);
+    const l = x.logic;
+    if (!l) return;
+    for (const k of [...(l.inputs ?? []), ...(l.outputs ?? [])])
+      if (!hasCargo(k)) e(c.id + ': interop logic uses unknown cargo ' + k, [...P, 'logic']);
+    if (l.morphism && !compIds.has(l.morphism))
+      e(c.id + ': interop logic morphism ' + l.morphism + ' is not a component', [...P, 'logic']);
+    if (l.cycleTime !== undefined)
+      try {
+        if (parseQty(String(l.cycleTime)).dim !== 'time') throw new Error('not a time');
+      } catch {
+        e(c.id + ': interop cycleTime must be a time, e.g. "12 s"', [...P, 'logic', 'cycleTime']);
+      }
+    const st = new Set(l.states ?? []);
+    for (const t of l.transitions ?? [])
+      if (!st.has(t.from) || !st.has(t.to))
+        e(c.id + ': transition ' + t.from + ' -> ' + t.to + ' uses a state that is not declared', [
+          ...P,
+          'logic',
+        ]);
+  });
+  f.paths.forEach((p, i) => {
+    const P = ['factory', 'paths', i];
+    claim(p.uid, [...P, 'uid']);
+    for (const [x, z] of p.points)
+      if (x < f.interior.x0 || x > f.interior.x1 || z < f.interior.z0 || z > f.interior.z1)
+        e('path ' + p.id + ' leaves the factory interior', P);
+  });
   const extIds = new Set([...m.externals.map((x) => x.id), ...m.void.map((v) => v.id)]);
   f.components.forEach((c, i) => {
     if (!hasCargo(c.input))

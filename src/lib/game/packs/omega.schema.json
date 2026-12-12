@@ -787,6 +787,301 @@
                 "minimum": 0,
                 "maximum": 1
               },
+              "tasks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "main",
+                        "auxiliary",
+                        "robot",
+                        "walking"
+                      ]
+                    },
+                    "time": {
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "ergo": {
+                      "type": "string",
+                      "enum": [
+                        "low",
+                        "medium",
+                        "high"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kind",
+                    "time"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "interop": {
+                "type": "object",
+                "properties": {
+                  "uid": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "class": {
+                    "type": "string"
+                  },
+                  "assets": {
+                    "type": "object",
+                    "properties": {
+                      "usd": {
+                        "type": "string"
+                      },
+                      "gltf": {
+                        "type": "string"
+                      },
+                      "urdf": {
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "pose": {
+                    "type": "object",
+                    "properties": {
+                      "pos": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "items": false,
+                        "minItems": 3,
+                        "maxItems": 3
+                      },
+                      "rot": {
+                        "default": [
+                          0,
+                          0,
+                          0,
+                          1
+                        ],
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "items": false,
+                        "minItems": 4,
+                        "maxItems": 4
+                      }
+                    },
+                    "required": [
+                      "pos"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "physics": {
+                    "type": "object",
+                    "properties": {
+                      "mass": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "dims": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number",
+                            "exclusiveMinimum": 0
+                          },
+                          {
+                            "type": "number",
+                            "exclusiveMinimum": 0
+                          },
+                          {
+                            "type": "number",
+                            "exclusiveMinimum": 0
+                          }
+                        ],
+                        "items": false,
+                        "minItems": 3,
+                        "maxItems": 3
+                      },
+                      "collision": {
+                        "type": "string",
+                        "enum": [
+                          "box",
+                          "sphere",
+                          "capsule",
+                          "convex",
+                          "mesh"
+                        ]
+                      },
+                      "joints": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                            },
+                            "type": {
+                              "type": "string",
+                              "enum": [
+                                "fixed",
+                                "revolute",
+                                "prismatic",
+                                "spherical"
+                              ]
+                            },
+                            "axis": {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "number"
+                                }
+                              ],
+                              "items": false,
+                              "minItems": 3,
+                              "maxItems": 3
+                            },
+                            "limit": {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "number"
+                                }
+                              ],
+                              "items": false,
+                              "minItems": 2,
+                              "maxItems": 2
+                            },
+                            "maxSpeed": {
+                              "type": "number",
+                              "exclusiveMinimum": 0
+                            },
+                            "maxForce": {
+                              "type": "number",
+                              "exclusiveMinimum": 0
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "type"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "maxSpeed": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "maxForce": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "logic": {
+                    "type": "object",
+                    "properties": {
+                      "morphism": {
+                        "type": "string"
+                      },
+                      "cycleTime": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      },
+                      "inputs": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                        }
+                      },
+                      "outputs": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                        }
+                      },
+                      "states": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                        }
+                      },
+                      "transitions": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "from": {
+                              "type": "string",
+                              "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                            },
+                            "to": {
+                              "type": "string",
+                              "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                            },
+                            "on": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "from",
+                            "to",
+                            "on"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              },
               "note": {
                 "default": "",
                 "type": "string"
@@ -897,6 +1192,98 @@
             "required": [
               "section",
               "cell"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "takt": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "stage": {
+          "type": "object",
+          "properties": {
+            "upAxis": {
+              "type": "string",
+              "enum": [
+                "Y",
+                "Z"
+              ]
+            },
+            "metersPerCell": {
+              "default": 1,
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "upAxis"
+          ],
+          "additionalProperties": false
+        },
+        "paths": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "forklift",
+                  "conveyor",
+                  "pedestrian"
+                ]
+              },
+              "points": {
+                "minItems": 2,
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              },
+              "width": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "oneWay": {
+                "default": true,
+                "type": "boolean"
+              },
+              "capacity": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "speed": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "uid": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "points",
+              "width"
             ],
             "additionalProperties": false
           }

@@ -166,6 +166,91 @@ export const Section = z
     tint: z.enum(['planeA', 'planeB', 'planeC']).default('planeA'),
   })
   .strict();
+/**
+ * Interop data for a placed object (Floor Plan level), used only to export to other systems (OpenUSD / SimReady,
+ * Isaac Sim, glTF, URDF, Asset Administration Shell). The engine stays statistical and never reads these fields.
+ * All SI units; the factory's `stage` names the up axis.
+ */
+export const Interop = z
+  .object({
+    /** Stable id that survives renames (becomes the prim name / AAS id). */
+    uid: z
+      .string()
+      .regex(/^[A-Za-z_][A-Za-z0-9_]*$/)
+      .optional(),
+    /** Semantic class: robot, conveyor, forklift, engine_block... */
+    class: z.string().optional(),
+    assets: z
+      .object({
+        usd: z.string().optional(),
+        gltf: z.string().optional(),
+        urdf: z.string().optional(),
+      })
+      .strict()
+      .optional(),
+    /** Position (m) and rotation quaternion (x, y, z, w) in the stage's up-axis frame. */
+    pose: z
+      .object({
+        pos: z.tuple([z.number(), z.number(), z.number()]),
+        rot: z.tuple([z.number(), z.number(), z.number(), z.number()]).default([0, 0, 0, 1]),
+      })
+      .strict()
+      .optional(),
+    physics: z
+      .object({
+        mass: z.number().positive().optional(),
+        dims: z
+          .tuple([z.number().positive(), z.number().positive(), z.number().positive()])
+          .optional(),
+        collision: z.enum(['box', 'sphere', 'capsule', 'convex', 'mesh']).optional(),
+        joints: z
+          .array(
+            z
+              .object({
+                id,
+                type: z.enum(['fixed', 'revolute', 'prismatic', 'spherical']),
+                axis: z.tuple([z.number(), z.number(), z.number()]).optional(),
+                limit: z.tuple([z.number(), z.number()]).optional(),
+                maxSpeed: z.number().positive().optional(),
+                maxForce: z.number().positive().optional(),
+              })
+              .strict(),
+          )
+          .optional(),
+        maxSpeed: z.number().positive().optional(),
+        maxForce: z.number().positive().optional(),
+      })
+      .strict()
+      .optional(),
+    /** Binds the object to our model: the process (a component id), its cycle time and a small state machine. */
+    logic: z
+      .object({
+        morphism: z.string().optional(),
+        cycleTime: qty.optional(),
+        inputs: z.array(id).optional(),
+        outputs: z.array(id).optional(),
+        states: z.array(id).optional(),
+        transitions: z.array(z.object({ from: id, to: id, on: z.string() }).strict()).optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+/** Paths for forklifts, conveyors and people on the floor (grid cells), with width, direction and capacity. */
+export const SitePathDef = z
+  .object({
+    id,
+    kind: z.enum(['forklift', 'conveyor', 'pedestrian']),
+    points: z.array(pair).min(2),
+    width: z.number().positive(),
+    oneWay: z.boolean().default(true),
+    /** Units per second the path carries. */
+    capacity: z.number().positive().optional(),
+    /** Travel speed, m/s. */
+    speed: z.number().positive().optional(),
+    uid: z.string().optional(),
+  })
+  .strict();
 export const Component = z
   .object({
     id,
@@ -246,6 +331,21 @@ export const Component = z
     ratios: z.record(z.string(), z.number().min(0).max(1)).optional(),
     /** Energy loss factor (0..1) for energy nodes. */
     loss: z.number().min(0).max(1).optional(),
+    /** Element tasks of a station for the Yamazumi chart (stacked against takt time); analysis only. */
+    tasks: z
+      .array(
+        z
+          .object({
+            id,
+            kind: z.enum(['main', 'auxiliary', 'robot', 'walking']),
+            time: qty,
+            ergo: z.enum(['low', 'medium', 'high']).optional(),
+          })
+          .strict(),
+      )
+      .optional(),
+    /** Optional export data (OpenUSD, glTF, URDF, AAS). Ignored by the engine. */
+    interop: Interop.optional(),
     note: z.string().default(''),
   })
   .strict();
@@ -272,6 +372,14 @@ export const Factory = z
     flows: z.array(BoardFlow),
     chain: z.array(id).default([]),
     props: z.array(z.object({ section: id, cell: pair }).strict()).default([]),
+    /** Export frame for interop data: explicit up axis and metres per grid cell. */
+    /** Takt time of the line, e.g. "12 s": the line the Yamazumi chart compares station work against. */
+    takt: qty.optional(),
+    stage: z
+      .object({ upAxis: z.enum(['Y', 'Z']), metersPerCell: z.number().positive().default(1) })
+      .strict()
+      .optional(),
+    paths: z.array(SitePathDef).default([]),
   })
   .strict();
 
