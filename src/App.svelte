@@ -173,8 +173,8 @@
 <svelte:window onkeydown={onKey} />
 {#if features.wishes}<WishForm open={showWish} onclose={closeWish} />{/if}
 {#if features.factory3d && showWorldMap}
-  {#await import('./lib/components/factory3d/WorldMap.svelte') then { default: WorldMap }}
-    <WorldMap onclose={() => (showWorldMap = false)} />
+  {#await import('./lib/components/factory3d/Factory3D.svelte') then { default: Factory3D }}
+    <Factory3D onclose={() => (showWorldMap = false)} />
   {/await}
 {/if}
 <div

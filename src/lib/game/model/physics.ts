@@ -304,6 +304,8 @@ export function supply(sourceW: number, losses: number[], demandW: number) {
 // The channels are nested, not independent: I subset E subset M. Matter always carries energy (embodied, thermal,
 // calorific) and information (type, spec, lot, measurements); energy always carries information (form, metered
 // amount, origin); information can travel alone (orders, blueprints, money). Valid bundles: I, E+I, M+E+I.
+// The I channel is in-game Information (labels, documents, readings) that travels with the flow and can be wrong
+// or lost; it is never the engine's ground truth (see knowledge.ts, decision 54).
 export type Item = { cargo: string; q: number; ledger?: boolean; waste?: boolean; lhv?: number };
 /** Every process carries all three channels at once; any channel may be empty. Units: kg, J (or W), any. */
 export type Bundle = { M: Item[]; E: Item[]; I: Item[] };
@@ -409,7 +411,8 @@ export function deriveBundle(b: Bundle, info: (cargo: string) => CargoInfo | und
 }
 /** Forgetful functor M -> E: drop the matter, keep what it carries (energy + information). */
 export const forgetM = (b: Bundle): Bundle => ({ M: [], E: b.E, I: b.I });
-/** Forgetful functor E -> I: the information view, which is how accounting and planning see any flow. */
+/** Forgetful functor E -> I: the information a flow delivers to whoever it reaches (in-world accounting and
+ * planning see only flows that reached them; the engine never reads the world through this view). */
 export const forgetE = (b: Bundle): Bundle => ({ M: [], E: [], I: b.I });
 export const infoView = (b: Bundle) => forgetE(forgetM(b));
 

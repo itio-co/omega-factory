@@ -1,4 +1,7 @@
 import { ICONS } from './icons';
+import { ACTIVE } from '../../../game/model/active';
+import { GROUPINGS, mountRoot, onShared, setShared, shared, type Grouping } from './core';
+import { groupingTree } from './groupings';
 import { filterIds, findNode, pathTo, type TreeNode } from './hierarchy';
 
 const KIND_ICON: Record<string, keyof typeof ICONS> = {
@@ -15,6 +18,8 @@ const KIND_ICON: Record<string, keyof typeof ICONS> = {
   leg: 'route',
   hub: 'dot',
   mode: 'route',
+  group: 'layers',
+  item: 'crate',
 };
 const TYPE_ICON: Record<string, keyof typeof ICONS> = {
   road: 'road',
@@ -63,10 +68,32 @@ export class TreeView {
       '</span><label class="find">' +
       ICONS.search +
       '<input type="search" aria-label="Search" autocomplete="off" /></label>' +
+      '<select class="grp" aria-label="Group by"></select>' +
+      '<select class="sys" aria-label="System"></select>' +
       '<button class="icon close" aria-label="Close">' +
       ICONS.close +
       '</button></header><ul role="tree"></ul>';
     this.list = el.querySelector('ul') as HTMLElement;
+    this.place = root;
+    const grp = el.querySelector('select.grp') as HTMLSelectElement;
+    grp.innerHTML = GROUPINGS.map(
+      (g) => '<option value="' + g.id + '">' + g.name + '</option>',
+    ).join('');
+    grp.value = shared.grouping;
+    grp.onchange = () => setShared({ grouping: grp.value as Grouping });
+    const sys = el.querySelector('select.sys') as HTMLSelectElement;
+    sys.innerHTML = ACTIVE.systems
+      .map((s) => '<option value="' + s.id + '">' + s.name + '</option>')
+      .join('');
+    sys.value = shared.system ?? ACTIVE.systems[0]?.id ?? '';
+    sys.hidden = !ACTIVE.systems.length;
+    sys.onchange = () => setShared({ system: sys.value });
+    this.off = onShared(() => {
+      grp.value = shared.grouping;
+      if (shared.system) sys.value = shared.system;
+      this.regroup();
+    });
+    if (shared.grouping !== 'place') this.root = groupingTree(shared.grouping, shared.system);
     this.input = el.querySelector('input') as HTMLInputElement;
     this.input.addEventListener('input', () => {
       this.q = this.input.value;
@@ -89,8 +116,22 @@ export class TreeView {
       this.render();
       this.onGo(n);
     });
-    document.body.appendChild(el);
+    mountRoot().appendChild(el);
     this.render();
+  }
+  private place: TreeNode;
+  private off: () => void = () => {};
+  /** Swap the tree for the current grouping / System (Place keeps the view's own hierarchy). */
+  regroup() {
+    this.root =
+      shared.grouping === 'place' ? this.place : groupingTree(shared.grouping, shared.system);
+    this.open = new Set([this.root.id]);
+    this.cur = null;
+    this.render();
+  }
+  dispose() {
+    this.off();
+    this.el.remove();
   }
   toggle(open = !this.isOpen) {
     this.isOpen = open;
@@ -133,7 +174,12 @@ export class TreeView {
           n.kind +
           '"' +
           (has ? ' aria-expanded="' + isOpen + '"' : '') +
-          (n.id === this.cur ? ' class="cur"' : '') +
+          (n.id === this.cur || n.tone
+            ? ' class="' +
+              (n.id === this.cur ? 'cur ' : '') +
+              (n.tone ? 'tone-' + n.tone : '') +
+              '"'
+            : '') +
           ' style="--d:' +
           depth +
           '"><button class="chev' +

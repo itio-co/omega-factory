@@ -4,6 +4,7 @@
  * rules. Every issue carries the file, line and column of the YAML node it is about.
  */
 import { littlesLaw } from './time';
+import { bomCycles } from './bom';
 import { frontendFor, type FrontendResult } from './frontend';
 import type { z } from 'zod';
 import type { InfoSystem } from './schema';
@@ -772,6 +773,7 @@ function rules(m: Omit<Model, 'C' | 'layout'>, layout: Layout, C: Cat): Issue[] 
     if (cg(b.product)?.opaque) e(b.product + ' has a BOM now: drop opaque', ['bom', i], 'warning');
     for (const p of b.parts) if (!cg(p.item)) e(b.product + ': unknown part ' + p.item, ['bom', i]);
   });
+  for (const cyc of bomCycles(m.bom)) e('BOM cycle: ' + cyc.join(' → '), ['bom']);
   // Fan-in / fan-out nodes, by flow root: matter conserves mass and cannot be copied; energy adds and
   // splits with a loss factor; information may be copied, except money (ledger), which must conserve.
   for (const c of f.components) {

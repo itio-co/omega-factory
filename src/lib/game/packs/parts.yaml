@@ -1,0 +1,12 @@
+# Omega Factory: Component Tree and bought-in parts. Loaded before core.yaml, so a later pack can replace these sections.
+omega: 1
+# Bought-in hardware comes from the Void (outside every System); its make-up is unknown (opaque).
+void:
+  - { id: hardware, name: Hardware market, dir: in, items: [ rivet ], buy: 0.2 }
+
+# Component Tree: what each product is made of (Tree View: Made of / Used in).
+bom:
+  - { product: frame, parts: [ { item: plate, qty: 2 }, { item: rivet, qty: 4 } ] }
+  - { product: plate, parts: [ { item: ingot, qty: 1, scrap: 0.05 } ] }
+  - { product: ingot, parts: [ { item: ore, qty: 2 } ] }
+  - { product: gear, parts: [ { item: ingot, qty: 0.5 } ] }

@@ -19,7 +19,9 @@ export type Kind =
   | 'mode'
   | 'route'
   | 'leg'
-  | 'hub';
+  | 'hub'
+  | 'group'
+  | 'item';
 export type TreeNode = {
   id: string;
   kind: Kind;
@@ -36,6 +38,8 @@ export type TreeNode = {
   seg?: number;
   /** Component type for icons (storage, smelter, port...). */
   type?: string;
+  /** Inner/Outer relative to the active System, or an opaque / Void-sourced item. */
+  tone?: 'inner' | 'outer' | 'void' | 'opaque' | 'imported' | 'exported';
 };
 
 export type SiteIn = {

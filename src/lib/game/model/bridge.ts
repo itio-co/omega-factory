@@ -1,6 +1,8 @@
 /**
  * Bridge from the running game engine (src/lib/game) to the model: the live factory as a category, with each
  * building's (M, E, I) bundle, and the model's physical rules run over it. Used only behind the factory3d flag.
+ * This is Game Logic: it reads engine ground truth (read-only) and is never an Information flow. The I channel
+ * it derives is the in-game data the goods carry (type, spec), which in-world actors only learn when it reaches them.
  */
 import { CATALOG, RECIPES, RESOURCES, outputResource } from '../catalog';
 import { routeFlowRate } from '../flow';
@@ -65,7 +67,7 @@ export function recipeBundle(kind: Kind): { in: Bundle; out: Bundle } | null {
 export type GameIssue = { msg: string; node?: string; level: 'error' | 'warning' };
 
 /** The live factory as a category: buildings are objects, connections are matter flows at their measured rate. */
-export function gameCategory(game: Game): Cat {
+export function gameCategory(game: Readonly<Game>): Cat {
   const objects = new Map<string, Obj>();
   for (const n of game.definition.nodes) {
     const c = CATALOG[n.kind];
@@ -102,7 +104,7 @@ export function gameCategory(game: Game): Cat {
 }
 
 /** Physical rules over the live factory: recipes conserve mass, bundles nest, fan-in/out is well typed. */
-export function gameIssues(game: Game): GameIssue[] {
+export function gameIssues(game: Readonly<Game>): GameIssue[] {
   const out: GameIssue[] = [];
   const kinds = new Set(game.definition.nodes.map((n) => n.kind));
   for (const k of kinds) {
@@ -144,7 +146,7 @@ export function gameIssues(game: Game): GameIssue[] {
 }
 
 /** Totals per flow kind and the factory collapsed by plane (world / interior), for summaries. */
-export function gameSummary(game: Game) {
+export function gameSummary(game: Readonly<Game>) {
   const C = gameCategory(game);
   const q = quotient(C, (o) => o.path[1]);
   return { C, totals: totals(C.mors), planes: q };

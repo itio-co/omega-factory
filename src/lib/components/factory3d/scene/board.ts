@@ -11,6 +11,9 @@ import {
   pageUrl,
   part,
   type Palette,
+  pageParams,
+  onShared,
+  shared,
 } from './core';
 import { TreeView } from './tree';
 import { demoTree } from './treeData';
@@ -266,7 +269,7 @@ const elevOf = (m: Machine) => sectionById(m.section)?.elev ?? 0;
 
 export function startBoard(container: HTMLElement) {
   const stage = Stage.create(container);
-  if (!stage) return;
+  if (!stage) return null;
   const p = stage.palette;
   const reduced = stage.quality.reducedMotion;
   const root = stage.root;
@@ -493,6 +496,15 @@ export function startBoard(container: HTMLElement) {
     packets.instanceMatrix.needsUpdate = true;
   };
   placePackets(reduced ? 1 : 0);
+  // Flow-kind filter: belts and their packets are the Matter layer of the board.
+  const applyFlow = () => {
+    const on = shared.flow.matter;
+    for (const r of routes) r.mesh.visible = on;
+    packets.visible = on;
+    stage.invalidate();
+  };
+  const offShared = onShared(applyFlow);
+  applyFlow();
 
   let built01 = reduced ? 2 : 0;
   stage.animators.push((dt, t) => {
@@ -542,7 +554,7 @@ export function startBoard(container: HTMLElement) {
       ['coin', credits.toLocaleString()],
     ]);
   stats();
-  setInterval(() => {
+  const credTimer = setInterval(() => {
     if (!stage.playing || document.hidden) return;
     credits += 55;
     stats();
@@ -638,7 +650,8 @@ export function startBoard(container: HTMLElement) {
   const tree = new TreeView(
     demoTree(),
     (n: TreeNode) => {
-      if (n.kind === 'component') focusPart(n.ref!);
+      if (n.kind === 'group' || (n.kind === 'item' && !n.ref)) return;
+      if (n.kind === 'component' || n.kind === 'item') focusPart(n.ref!);
       else if (n.kind === 'section') focusPlane(n.ref!);
       else if (n.kind === 'factory' && n.ref === 'f1') {
         sheetPick(null);
@@ -664,8 +677,18 @@ export function startBoard(container: HTMLElement) {
             : ['fac:f1'],
     );
   };
-  const focus = new URLSearchParams(location.search).get('focus');
+  const focus = pageParams().get('focus');
   if (focus?.startsWith('cmp:')) focusPart(focus.slice(4));
   else if (focus?.startsWith('sec:')) focusPlane(focus.slice(4));
   tree.setCurrent(focus ? [focus] : ['fac:f1']);
+  return {
+    stage,
+    hud,
+    dispose() {
+      clearInterval(credTimer);
+      offShared();
+      tree.dispose();
+      stage.dispose();
+    },
+  };
 }
