@@ -316,6 +316,7 @@
           and explores production and logic.
         </p>
       </div>
+      <p class="app-version" data-testid="app-version">Omega Factory v{__APP_VERSION__}</p>
     {/if}
   </div>
 </div>
