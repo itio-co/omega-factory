@@ -125,3 +125,19 @@ test('Scenario picker: saved scopes drive the shared chips; Flame view; save you
   await expect(page.getByTestId('flow-energy')).toHaveAttribute('aria-pressed', 'true');
   expect(errors).toEqual([]);
 });
+
+test('circuits game Scenario: loads its pack and opens its one Floor Plan', async ({ page }) => {
+  const errors = await enter(page, { factory3d: true });
+  const scene = page.getByTestId('factory3d');
+  await expect(scene.locator('canvas')).toBeVisible(SLOW);
+  const pick = page.getByTestId('scopebar').getByLabel('Scenario', { exact: true });
+  await pick.selectOption({ label: 'Circuits: balanced (3:2)' });
+  await expect(scene).toHaveAttribute('data-mode', 'floor');
+  await expect(scene.locator('canvas')).toBeVisible(SLOW);
+  await expect(page.getByTestId('flame')).toBeVisible();
+  await expect(page.getByTestId('flame')).toContainText('Utilization');
+  await pick.selectOption({ label: 'Circuits: cable starved (2 cable assemblers)' });
+  await expect(scene).toHaveAttribute('data-mode', 'floor');
+  await expect(page.getByTestId('flame')).toContainText('What-if');
+  expect(errors).toEqual([]);
+});

@@ -732,6 +732,17 @@
                   "number"
                 ]
               },
+              "count": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "cycleTime": {
+                "type": [
+                  "string",
+                  "number"
+                ]
+              },
               "source": {
                 "type": "string",
                 "enum": [
@@ -1906,6 +1917,15 @@
                   "pattern": "^[a-z0-9][a-z0-9_-]*$"
                 }
               },
+              "building": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$"
+              },
+              "level": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
               "system": {
                 "type": "string",
                 "pattern": "^[a-z0-9][a-z0-9_-]*$"
@@ -1971,7 +1991,9 @@
                     "demand",
                     "rate",
                     "leadTime",
-                    "tags"
+                    "tags",
+                    "count",
+                    "cycleTime"
                   ]
                 },
                 "value": {
@@ -2011,6 +2033,19 @@
           "metric": {
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9_-]*$"
+          },
+          "pack": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "game",
+              "view"
+            ]
+          },
+          "floorPlan": {
+            "type": "string"
           }
         },
         "required": [
@@ -2040,7 +2075,8 @@
               "time",
               "energy",
               "cost",
-              "wip"
+              "wip",
+              "utilization"
             ]
           },
           "default": {

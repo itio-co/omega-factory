@@ -81,7 +81,13 @@ describe('Flame Profiling', () => {
   const time = m.metrics.find((x) => x.default)!;
   it('metrics are YAML content with a default (lead time)', () => {
     expect(time.id).toBe('leadTime');
-    expect(m.metrics.map((x) => x.source).sort()).toEqual(['cost', 'energy', 'time', 'wip']);
+    expect(m.metrics.map((x) => x.source).sort()).toEqual([
+      'cost',
+      'energy',
+      'time',
+      'utilization',
+      'wip',
+    ]);
   });
   it('the V8 line shows Front drive as the widest station bar for lead time', () => {
     const flame = buildFlame(m, time.source);

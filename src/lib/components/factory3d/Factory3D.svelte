@@ -6,6 +6,7 @@
   import ScopeBar from './ScopeBar.svelte';
   import FlameView from './FlameView.svelte';
   import { scopeState } from './scope.svelte';
+  import { untrack } from 'svelte';
   import { parseNav, type Nav, type ViewMode } from './nav';
   import PlaceView from './PlaceView.svelte';
   import { view } from './view.svelte';
@@ -82,6 +83,20 @@
       if (next) void show(next);
     };
     void show({ mode: start, params: new URLSearchParams() });
+    // A game Scenario opens straight into its Floor Plan; a pack change rebuilds the current view.
+    let seenRev = scopeState.modelRev;
+    $effect(() => {
+      const target = scopeState.openFloor;
+      const rev = scopeState.modelRev;
+      if (!target && rev === seenRev) return;
+      untrack(() => {
+        seenRev = rev;
+        scopeState.openFloor = null;
+        if (target) go(target);
+        else if (mode !== 'place')
+          go(mode === 'world' ? './world.html' : './index.html?site=' + placeSite);
+      });
+    });
     return () => {
       gen++;
       current?.dispose();

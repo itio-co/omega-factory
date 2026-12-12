@@ -240,6 +240,17 @@ Bars are the nested System hierarchy (world, place, building, line, station, tas
 
 Decisions: **64** one shared Scope with Outer collapse; **65** Scenario = scope + overrides + view + metric (one concept, YAML); **66** Flame Profiling over the System hierarchy with YAML metrics.
 
+## Game Scenarios on one Floor Plan (electronic circuits starter)
+
+Inspired by Factorio's early electronic circuit chain (credit comment in the pack; generic names, no Factorio art or brand assets).
+
+- **One Floor Plan per game Scenario.** A Scenario marked `kind: game` (or with `floorPlan: <place>/<building>/<level>`) is played on exactly one Floor Plan: its scope names one Place, one building and one level. The validator rejects a game Scenario with zero or several Places, no building, no level, or a `floorPlan` that does not match its scope. The whole chain (drills, furnaces, cable and circuit assemblers, output chest) sits on that one Floor Plan. Selecting a game Scenario opens that Floor Plan View directly, with no World or Place navigation.
+- **Edges.** Ore enters at the floor edge (the inlet gate, fed by Void sources in the ground). Circuits leave through the outlet, across the Outer boundary.
+- **Rates and lots.** Throughput is a steady-state rate over lots, never individual items. Belts are routes. Station capacity = count / cycle time x output per craft, from the BOM recipes (`makes`, `parts`, `madeAt`). `model/line.ts` propagates supply limits downstream and demand limits upstream.
+- **Balance.** Cable: 1 copper plate -> 2 cable in 0.5 s (4/s each). Circuit: 1 iron plate + 3 cable -> 1 circuit in 0.5 s (2/s each). So 3 cable assemblers : 2 circuit assemblers = 12 cable/s = 4 circuits/s = 240/min. Furnaces at 3.2 s per plate: 13 iron and 20 copper. Drills at 0.5 ore/s: 8 iron and 12 copper.
+- **Scenarios.** `circuits-balanced` (240/min), `circuits-cable-starved` (cable assemblers count 3 -> 2: 160/min, cable is the bottleneck, its load is 150%), `circuits-upgrade` (assemblers 1.5x faster: still 240/min, because the furnaces now limit). They are listed in the default Scenario picker and load `packs/electronic-circuits.yaml` (served from `public/packs/`). The default model itself is unchanged.
+- **Utilization.** New Flame metric source `utilization` (YAML metric): a station's load against what its consumers would take at full capacity, in %. A belt whose supplier is loaded over 100% is drawn red.
+
 ## Open questions
 
 - Time step: fixed tick per time level vs event-driven for messages.

@@ -321,6 +321,10 @@ export const Component = z
     timeScale: z.enum(TIME_LEVEL_IDS).optional(),
     /** Declared lead time through this node, e.g. "2 h"; checked against Little's law with its stock and inflow. */
     leadTime: qty.optional(),
+    /** Machines in this group (a lot of identical machines); a Scenario can override it. */
+    count: z.number().int().positive().optional(),
+    /** Time for one craft of one machine (capacity = count / cycleTime x output per craft). */
+    cycleTime: qty.optional(),
     /** Energy roles. */
     source: z.enum(ENERGY_SOURCES).optional(),
     store: z.enum(ENERGY_STORES).optional(),
@@ -411,6 +415,10 @@ export const ScopeDef = z
   .object({
     /** Place (site) ids; empty or missing = every place. */
     places: z.array(id).optional(),
+    /** Building inside the Place (a Floor Plan is one building level). */
+    building: id.optional(),
+    /** Level of that building, from 1. */
+    level: z.number().int().positive().optional(),
     /** System id whose boundary subtree is in scope. */
     system: id.optional(),
     /** Cargo ids. */
@@ -441,7 +449,7 @@ export const Scenario = z
         z
           .object({
             component: id,
-            field: z.enum(['cost', 'demand', 'rate', 'leadTime', 'tags']),
+            field: z.enum(['cost', 'demand', 'rate', 'leadTime', 'tags', 'count', 'cycleTime']),
             value: z.union([z.string(), z.number(), z.array(z.string())]),
           })
           .strict(),
@@ -450,6 +458,12 @@ export const Scenario = z
     view: z.enum(['world', 'place', 'floor', 'flame']).optional(),
     /** A metric id (Flame Profiling). */
     metric: id.optional(),
+    /** A YAML pack (relative URL) to load before applying this Scenario, e.g. packs/electronic-circuits.yaml. */
+    pack: z.string().optional(),
+    /** `game`: a playable Scenario that lives on exactly one Floor Plan (one Place, one building, one level). */
+    kind: z.enum(['game', 'view']).optional(),
+    /** The Floor Plan this Scenario is played on, as `<place>/<building>/<level>`. */
+    floorPlan: z.string().optional(),
   })
   .strict();
 /** A Flame Profiling metric: its name, unit and which generic source it sums (time, energy, cost or wip). */
@@ -458,7 +472,7 @@ export const Metric = z
     id,
     name: z.string(),
     unit: z.string(),
-    source: z.enum(['time', 'energy', 'cost', 'wip']),
+    source: z.enum(['time', 'energy', 'cost', 'wip', 'utilization']),
     default: z.boolean().optional(),
   })
   .strict();

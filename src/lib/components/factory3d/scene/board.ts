@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ACTIVE } from '../../../game/model/active';
+import { stationLoad, steadyState } from '../../../game/model/line';
+import { scopeState } from '../scope.svelte';
 import { MOVER_HIDE_BELOW, levelRate, moverOpacity, sampleMovers } from '../movers';
 import { view } from '../view.svelte';
 import {
@@ -420,6 +422,12 @@ export function startBoard(container: HTMLElement) {
   }
 
   // Conveyors: orthogonal polylines on grid lines, built as merged belt segments.
+  const routeLoad = (from: string) => {
+    const sc = scopeState.all.find((x) => x.id === scopeState.scenarioId);
+    if (!ACTIVE.bom.some((x) => x.madeAt)) return 0;
+    const line = steadyState(ACTIVE, sc);
+    return stationLoad(line, ACTIVE, from);
+  };
   type Route = {
     id: string;
     curve: THREE.CurvePath<THREE.Vector3>;
@@ -450,6 +458,10 @@ export function startBoard(container: HTMLElement) {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.userData.pick = { type: 'route', id: rt.from + '-' + rt.to };
+    // Route load (a Scenario what-if): a belt whose supplier cannot keep up with its consumers is red.
+    const load = routeLoad(rt.from);
+    if (load > 1.01) (mesh.material as THREE.MeshStandardMaterial).color.set('#d0342c');
+    mesh.userData.load = load;
     mesh.scale.y = reduced ? 1 : 0.001;
     root.add(mesh);
     stage.pickables.push(mesh);

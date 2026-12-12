@@ -7,6 +7,11 @@ metrics:
   - { id: cost, name: Cost, unit: credits, source: cost }
   - { id: energy, name: Energy, unit: MJ, source: energy }
   - { id: wip, name: WIP, unit: units, source: wip }
+  - { id: utilization, name: Utilization, unit: '%', source: utilization }
 scenarios:
   - { id: first-light, name: First Light only, scope: { places: [ f1 ] }, view: flame, metric: leadTime }
   - { id: matter-only, name: Matter flows, scope: { kinds: [ matter ] } }
+  # Starter game Scenarios from packs/electronic-circuits.yaml (inspired by Factorio). Picking one loads that pack.
+  - { id: circuits-balanced, name: "Circuits: balanced (3:2)", kind: game, floorPlan: f1/circuits/1, pack: packs/electronic-circuits.yaml, scope: { places: [ f1 ], building: circuits, level: 1 }, view: floor, metric: utilization }
+  - { id: circuits-cable-starved, name: "Circuits: cable starved (2 cable assemblers)", kind: game, floorPlan: f1/circuits/1, pack: packs/electronic-circuits.yaml, scope: { places: [ f1 ], building: circuits, level: 1 }, overrides: [ { component: cable, field: count, value: 2 } ], view: floor, metric: utilization }
+  - { id: circuits-upgrade, name: "Circuits: faster assemblers (x1.5)", kind: game, floorPlan: f1/circuits/1, pack: packs/electronic-circuits.yaml, scope: { places: [ f1 ], building: circuits, level: 1 }, overrides: [ { component: cable, field: cycleTime, value: 0.333 s }, { component: circuit, field: cycleTime, value: 0.333 s } ], view: floor, metric: utilization }
