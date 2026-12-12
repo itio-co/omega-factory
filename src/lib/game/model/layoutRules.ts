@@ -66,7 +66,13 @@ export function layoutOf(f: FactoryT, isMatter: (cargo: string) => boolean): Lay
       note: c.note,
     })),
     routes: f.flows
-      .filter((fl) => isMatter(fl.cargo))
+      // flows to or from the Void cross the boundary and have no belt on the board
+      .filter(
+        (fl) =>
+          isMatter(fl.cargo) &&
+          f.components.some((c) => c.id === fl.from) &&
+          f.components.some((c) => c.id === fl.to),
+      )
       .map((fl) => ({
         from: fl.from,
         to: fl.to,

@@ -32,7 +32,11 @@ export type Mor = {
   layer: 'flow' | 'transport';
   mode?: string;
   route?: string;
+  /** Explicit Inner/Outer override from YAML; normally derived relative to the System being viewed. */
+  origin?: Side;
+  destination?: Side;
 };
+export type Side = 'inner' | 'outer';
 export type Cat = { objects: Map<string, Obj>; mors: Mor[] };
 export type KindInfo = {
   id: string;
@@ -195,6 +199,8 @@ export function systemIssues(sys: SystemT, C: Cat, kinds: Map<string, KindInfo>)
     const ia = inBoundary(sys, a),
       ib = inBoundary(sys, b);
     if (ia === ib) continue;
+    // a Void endpoint is itself the interface: it is everything outside the boundary
+    if (a.type === 'void' || b.type === 'void') continue;
     const inside = ia ? a : b;
     const dir = ia ? 'out' : 'in';
     const ok = sys.interfaces.some(

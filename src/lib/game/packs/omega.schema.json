@@ -153,6 +153,13 @@
             "type": "number",
             "exclusiveMinimum": 0
           },
+          "opaque": {
+            "type": "boolean"
+          },
+          "price": {
+            "type": "number",
+            "minimum": 0
+          },
           "form": {
             "type": "string",
             "enum": [
@@ -830,6 +837,20 @@
                   "minItems": 2,
                   "maxItems": 2
                 }
+              },
+              "origin": {
+                "type": "string",
+                "enum": [
+                  "inner",
+                  "outer"
+                ]
+              },
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "inner",
+                  "outer"
+                ]
               }
             },
             "required": [
@@ -1010,6 +1031,20 @@
                   "type": "string",
                   "pattern": "^[a-z0-9][a-z0-9_-]*$"
                 }
+              },
+              "origin": {
+                "type": "string",
+                "enum": [
+                  "inner",
+                  "outer"
+                ]
+              },
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "inner",
+                  "outer"
+                ]
               }
             },
             "required": [
@@ -1417,6 +1452,64 @@
           "host",
           "components",
           "links"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "void": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]*$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "dir": {
+            "default": "both",
+            "type": "string",
+            "enum": [
+              "in",
+              "out",
+              "both"
+            ]
+          },
+          "items": {
+            "default": [
+              "*"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "buy": {
+            "type": "number",
+            "minimum": 0
+          },
+          "sell": {
+            "type": "number",
+            "minimum": 0
+          },
+          "dispose": {
+            "type": "number",
+            "minimum": 0
+          },
+          "cap": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "free": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id"
         ],
         "additionalProperties": false
       }

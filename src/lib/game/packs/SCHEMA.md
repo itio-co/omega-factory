@@ -28,3 +28,5 @@ section of the same name. Load another file on top of the bundled ones with `?ya
 - **Measurement:** meters observe without changing the flow and must be able to read its dimension; custody points need a meter, and the measured (not actual) quantity drives payment.
 - **Size:** capacity is a mass and a volume limit; the one that binds first wins, and overflowing stores are flagged.
 - **Layout:** grid snapping, no overlaps, belts don't cross walls, the flow chain connects.
+
+- **Void and origin:** conservation is checked inside the System; Void crossings are imports/exports. Inner/outer origin is derived per System (flows may override with `origin`/`destination`). Rates convert across time scales; declared `leadTime` is checked with Little's law.

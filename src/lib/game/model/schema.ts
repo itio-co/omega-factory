@@ -78,6 +78,10 @@ export const Cargo = z
     pressureClass: z.enum(['atmospheric', 'low', 'high']).optional(),
     /** Chemical energy carried by a fuel (Matter), MJ/kg. */
     lhv: z.number().positive().optional(),
+    /** No BOM yet: only its spec (size, phase, unit, price). Never requires a producer or a BOM. */
+    opaque: z.boolean().optional(),
+    /** Reference price per unit. */
+    price: z.number().nonnegative().optional(),
     /** Energy only: the form it takes. */
     form: z.enum(ENERGY_FORMS).optional(),
     /** Information only: the medium it rides on (Landauer: information always has a carrier). */
@@ -86,6 +90,30 @@ export const Cargo = z
   .strict();
 
 export const External = z.object({ id, name: z.string(), kinds: z.array(id).default([]) }).strict();
+
+/**
+ * The Void: everything outside the System boundary, both source and sink. Flows may come from or go to a Void
+ * endpoint by id. Conservation is checked inside the System only; crossings count as imports and exports.
+ */
+export const VoidEndpoint = z
+  .object({
+    id,
+    name: z.string().optional(),
+    dir: z.enum(['in', 'out', 'both']).default('both'),
+    /** Items it trades; '*' for anything. */
+    items: z.array(z.string()).default(['*']),
+    /** Price per unit paid when importing from the Void. */
+    buy: z.number().nonnegative().optional(),
+    /** Price per unit received when exporting to the Void. */
+    sell: z.number().nonnegative().optional(),
+    /** Cost per unit to dispose of waste into the Void. */
+    dispose: z.number().nonnegative().optional(),
+    /** Rate cap per item flow (units per second unless a unit is given, e.g. "2 t/h"). */
+    cap: z.union([z.string(), z.number()]).optional(),
+    /** Sandbox: unlimited and free. */
+    free: z.boolean().optional(),
+  })
+  .strict();
 
 export const Interface = z
   .object({
@@ -228,6 +256,9 @@ export const BoardFlow = z
     cargo: id,
     rate: z.number().nonnegative().optional(),
     path: z.array(pair).optional(),
+    /** Optional override of the derived Inner/Outer origin and destination (normally derived per System). */
+    origin: z.enum(['inner', 'outer']).optional(),
+    destination: z.enum(['inner', 'outer']).optional(),
   })
   .strict();
 export const Factory = z
@@ -274,6 +305,9 @@ export const WorldFlow = z
     /** Information volume, e.g. "40 MB/s"; above the threshold it must route via infrastructure. */
     data: z.string().optional(),
     via: z.array(id).optional(),
+    /** Optional override of the derived Inner/Outer origin and destination (normally derived per System). */
+    origin: z.enum(['inner', 'outer']).optional(),
+    destination: z.enum(['inner', 'outer']).optional(),
   })
   .strict();
 export const Hub = z
@@ -418,6 +452,7 @@ export const Doc = z
     factory: Factory.optional(),
     world: World.optional(),
     infoSystems: z.array(InfoSystem).optional(),
+    void: z.array(VoidEndpoint).optional(),
     /** Product BOMs (multi-level explosion, where-used): built in slice 4; the schema accepts them now. */
     bom: z
       .array(

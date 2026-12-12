@@ -57,6 +57,7 @@ export type Model = {
   factory: FactoryT;
   world: WorldT;
   infoSystems: InfoSystemT[];
+  void: NonNullable<DocT['void']>;
   bom: NonNullable<DocT['bom']>;
   layout: Layout;
   C: Cat;
@@ -70,6 +71,7 @@ const SECTIONS = [
   'factory',
   'world',
   'infoSystems',
+  'void',
   'bom',
 ] as const;
 type Sec = (typeof SECTIONS)[number];
@@ -154,6 +156,14 @@ export function buildCategory(m: Omit<Model, 'C' | 'layout'>): Cat {
               ? 'rail'
               : 'road',
     });
+  for (const v of m.void)
+    objects.set('void:' + v.id, {
+      id: 'void:' + v.id,
+      kind: 'external',
+      type: 'void',
+      name: v.name ?? 'Void',
+      path: ['void:' + v.id],
+    });
   for (const e of m.externals)
     objects.set('ext:' + e.id, {
       id: 'ext:' + e.id,
@@ -181,6 +191,8 @@ export function buildCategory(m: Omit<Model, 'C' | 'layout'>): Cat {
       cargo: w.cargo,
       rate: w.rate,
       layer: 'flow',
+      ...(w.origin ? { origin: w.origin } : {}),
+      ...(w.destination ? { destination: w.destination } : {}),
     });
   });
   const comp = (id: string) =>
@@ -188,7 +200,9 @@ export function buildCategory(m: Omit<Model, 'C' | 'layout'>): Cat {
       ? f.site + '/' + id
       : m.externals.some((e) => e.id === id)
         ? 'ext:' + id
-        : id;
+        : m.void.some((v) => v.id === id)
+          ? 'void:' + id
+          : id;
   f.flows.forEach((b, i) =>
     mors.push({
       id: 'b' + i,
@@ -199,6 +213,8 @@ export function buildCategory(m: Omit<Model, 'C' | 'layout'>): Cat {
       cargo: b.cargo,
       rate: b.rate ?? 0,
       layer: 'flow',
+      ...(b.origin ? { origin: b.origin } : {}),
+      ...(b.destination ? { destination: b.destination } : {}),
     }),
   );
   const node = (id: string) => (objects.has(id) ? id : 'hub:' + id);
@@ -262,7 +278,7 @@ function rules(m: Omit<Model, 'C' | 'layout'>, layout: Layout, C: Cat): Issue[] 
   // Factory references.
   const f = m.factory;
   const compIds = new Set(f.components.map((c) => c.id));
-  const extIds = new Set(m.externals.map((x) => x.id));
+  const extIds = new Set([...m.externals.map((x) => x.id), ...m.void.map((v) => v.id)]);
   f.components.forEach((c, i) => {
     if (!hasCargo(c.input))
       e(c.id + ': unknown cargo ' + c.input, ['factory', 'components', i, 'input']);
@@ -285,7 +301,8 @@ function rules(m: Omit<Model, 'C' | 'layout'>, layout: Layout, C: Cat): Issue[] 
     if (!hasCargo(fl.cargo)) e('unknown cargo ' + fl.cargo, ['factory', 'flows', i, 'cargo']);
     if (!compIds.has(fl.from) && !extIds.has(fl.from))
       e('flow from unknown component ' + fl.from, ['factory', 'flows', i, 'from']);
-    if (!compIds.has(fl.to)) e('flow to unknown component ' + fl.to, ['factory', 'flows', i, 'to']);
+    if (!compIds.has(fl.to) && !extIds.has(fl.to))
+      e('flow to unknown component ' + fl.to, ['factory', 'flows', i, 'to']);
   });
   f.chain.forEach(
     (c, i) => compIds.has(c) || e('chain names unknown component ' + c, ['factory', 'chain', i]),
@@ -692,6 +709,69 @@ function rules(m: Omit<Model, 'C' | 'layout'>, layout: Layout, C: Cat): Issue[] 
         e(s.id + ': controls unknown component ' + c.to, P);
     }
   });
+  // The Void: source and sink across the boundary. Direction, items and caps; opaque items need no producer.
+  const voidIds = new Set(m.void.map((v) => v.id));
+  for (const [i, v] of m.void.entries()) {
+    const P = ['void', i];
+    for (const it of v.items)
+      if (it !== '*' && !cg(it)) e('void ' + v.id + ': unknown item ' + it, P);
+    if (v.free && (v.buy || v.sell || v.dispose))
+      e('void ' + v.id + ': a free endpoint has no prices', P, 'warning');
+    const flows = f.flows.filter((x) => x.from === v.id || x.to === v.id);
+    for (const x of flows) {
+      const dir = x.from === v.id ? 'in' : 'out';
+      if (v.dir !== 'both' && v.dir !== dir)
+        e(
+          'void ' +
+            v.id +
+            ' only ' +
+            (v.dir === 'in' ? 'supplies' : 'takes') +
+            ' items; ' +
+            x.cargo +
+            ' goes ' +
+            dir,
+          P,
+        );
+      if (!v.items.includes('*') && !v.items.includes(x.cargo))
+        e('void ' + v.id + ' does not trade ' + x.cargo, P);
+    }
+    if (v.cap !== undefined && !v.free) {
+      const capRate = typeof v.cap === 'number' ? v.cap : parseQty(v.cap).v;
+      for (const x of flows)
+        if ((x.rate ?? 0) > capRate * 1.0001)
+          e('void ' + v.id + ': ' + x.cargo + ' at ' + x.rate + ' exceeds its cap ' + v.cap, P);
+    }
+  }
+  // Every non-raw matter item that is used needs a producer, a BOM, a Void source, or to be marked opaque.
+  const produced = new Set(
+    f.flows.filter((x) => compIds.has(x.from) && !voidIds.has(x.from)).map((x) => x.cargo),
+  );
+  const fromVoid = new Set(f.flows.filter((x) => voidIds.has(x.from)).map((x) => x.cargo));
+  const fromWorld = new Set(m.world.flows.map((x) => x.cargo));
+  const hasBom = new Set(m.bom.map((b) => b.product));
+  m.cargo.forEach((c, i) => {
+    if (
+      rootOf(c.id) !== 'matter' ||
+      c.kind === 'raw' ||
+      c.kind === 'waste' ||
+      c.kind === 'byproduct'
+    )
+      return;
+    const used =
+      f.flows.some((x) => x.cargo === c.id) ||
+      m.bom.some((b) => b.parts.some((p) => p.item === c.id));
+    if (!used || c.opaque || fromVoid.has(c.id)) return;
+    if (!produced.has(c.id) && !hasBom.has(c.id) && !fromWorld.has(c.id))
+      e(
+        c.id + ' has no producer or BOM: mark it opaque or source it from the Void',
+        ['cargo', i],
+        'warning',
+      );
+  });
+  m.bom.forEach((b, i) => {
+    if (cg(b.product)?.opaque) e(b.product + ' has a BOM now: drop opaque', ['bom', i], 'warning');
+    for (const p of b.parts) if (!cg(p.item)) e(b.product + ': unknown part ' + p.item, ['bom', i]);
+  });
   // Fan-in / fan-out nodes, by flow root: matter conserves mass and cannot be copied; energy adds and
   // splits with a loss factor; information may be copied, except money (ledger), which must conserve.
   for (const c of f.components) {
@@ -856,6 +936,7 @@ export function load(sources: Source[]): { model: Model | null; issues: Issue[] 
     externals: merged.externals ?? [],
     systems: merged.systems ?? [],
     infoSystems: merged.infoSystems ?? [],
+    void: merged.void ?? [],
     bom: merged.bom ?? [],
     factory: merged.factory!,
     world: merged.world!,
