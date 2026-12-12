@@ -49,7 +49,7 @@ export const SECTIONS: Section[] = [
   },
 ];
 
-export type Kind = 'import' | 'smelter' | 'press' | 'assembler' | 'export';
+export type Kind = 'import' | 'storage' | 'buffer' | 'smelter' | 'press' | 'assembler' | 'export';
 export type Machine = {
   id: string;
   kind: Kind;
@@ -58,6 +58,7 @@ export type Machine = {
   cell: [number, number]; // footprint corner (cells); for gates the centre on the wall line
   size: [number, number]; // footprint in cells
   rot: 0 | 1 | 2 | 3; // 90° steps
+  gate?: 'inlet' | 'outlet'; // logical role of a wall gate; its physical form is the unload/load port
   input: string | null;
   output: string | null;
   rate: string;
@@ -67,7 +68,8 @@ export const MACHINES: Machine[] = [
   {
     id: 'in',
     kind: 'import',
-    name: 'Inlet',
+    name: 'Unload Port',
+    gate: 'inlet',
     section: null,
     cell: [-8, 0],
     size: [1, 2],
@@ -75,20 +77,46 @@ export const MACHINES: Machine[] = [
     input: 'ore',
     output: 'ore',
     rate: '2.4/s',
-    note: 'Raw materials enter here, then fan out to the machines.',
+    note: 'The inlet. Ore arrives through this dock and is unloaded onto the belt to raw storage.',
+  },
+  {
+    id: 'raw',
+    kind: 'storage',
+    name: 'Raw storage',
+    section: 'smelting',
+    cell: [-7, -4],
+    size: [2, 2],
+    rot: 0,
+    input: 'ore',
+    output: 'ore',
+    rate: 'buffer',
+    note: 'Holds ore unloaded at the inlet and feeds the smelter.',
   },
   {
     id: 'sm',
     kind: 'smelter',
     name: 'Smelter',
     section: 'smelting',
-    cell: [-6, -3],
+    cell: [-7, 2],
     size: [2, 2],
     rot: 0,
     input: 'ore',
     output: 'ingot',
     rate: '1.2/s',
     note: 'Melts 2 ore into 1 ingot.',
+  },
+  {
+    id: 'wip',
+    kind: 'buffer',
+    name: 'WIP buffer',
+    section: 'smelting',
+    cell: [-5, -1],
+    size: [2, 2],
+    rot: 0,
+    input: 'ingot',
+    output: 'ingot',
+    rate: 'buffer',
+    note: 'Small buffer of ingots between smelting and pressing.',
   },
   {
     id: 'pr',
@@ -108,7 +136,7 @@ export const MACHINES: Machine[] = [
     kind: 'assembler',
     name: 'Assembler',
     section: 'assembly',
-    cell: [4, -3],
+    cell: [3, -4],
     size: [2, 2],
     rot: 0,
     input: 'plate',
@@ -117,9 +145,23 @@ export const MACHINES: Machine[] = [
     note: 'Builds frames from plates.',
   },
   {
+    id: 'fin',
+    kind: 'storage',
+    name: 'Finished storage',
+    section: 'assembly',
+    cell: [5, -1],
+    size: [2, 2],
+    rot: 0,
+    input: 'frame',
+    output: 'frame',
+    rate: 'buffer',
+    note: 'Holds finished frames until they are loaded at the outlet.',
+  },
+  {
     id: 'out',
     kind: 'export',
-    name: 'Outlet',
+    name: 'Load Port',
+    gate: 'outlet',
     section: null,
     cell: [8, 0],
     size: [1, 2],
@@ -127,7 +169,7 @@ export const MACHINES: Machine[] = [
     input: 'frame',
     output: 'frame',
     rate: '0.5/s',
-    note: 'Finished goods leave here.',
+    note: 'The outlet. Finished frames are loaded at this dock and leave through it.',
   },
 ];
 export const isGate = (m: Machine) => m.section === null;
@@ -138,32 +180,44 @@ export const center = (m: Machine): [number, number] =>
 export const ROUTES: { from: string; to: string; res: string; pts: [number, number][] }[] = [
   {
     from: 'in',
-    to: 'sm',
+    to: 'raw',
     res: 'ore',
     pts: [
       [-8, 0],
-      [-5, 0],
-      [-5, -1],
+      [-6, 0],
+      [-6, -2],
     ],
   },
   {
-    from: 'in',
-    to: 'pr',
+    from: 'raw',
+    to: 'sm',
     res: 'ore',
     pts: [
-      [-8, 0],
-      [-1, 0],
-      [-1, 2],
+      [-7, -3],
+      [-7.5, -3],
+      [-7.5, 3],
+      [-7, 3],
     ],
   },
   {
     from: 'sm',
+    to: 'wip',
+    res: 'ingot',
+    pts: [
+      [-5, 3],
+      [-4, 3],
+      [-4, 1],
+    ],
+  },
+  {
+    from: 'wip',
     to: 'pr',
     res: 'ingot',
     pts: [
-      [-4, -2],
-      [0, -2],
-      [0, 1],
+      [-4, 1],
+      [-3, 1],
+      [-3, 2],
+      [-1, 2],
     ],
   },
   {
@@ -172,17 +226,26 @@ export const ROUTES: { from: string; to: string; res: string; pts: [number, numb
     res: 'plate',
     pts: [
       [1, 2],
-      [5, 2],
-      [5, -1],
+      [2, 2],
+      [2, -3],
+      [3, -3],
     ],
   },
   {
     from: 'as',
+    to: 'fin',
+    res: 'frame',
+    pts: [
+      [4, -2],
+      [4, -1],
+      [5, -1],
+    ],
+  },
+  {
+    from: 'fin',
     to: 'out',
     res: 'frame',
     pts: [
-      [6, -2],
-      [7, -2],
       [7, 0],
       [8, 0],
     ],
@@ -190,10 +253,79 @@ export const ROUTES: { from: string; to: string; res: string; pts: [number, numb
 ];
 /** Props (1x1 crates) snapped to cells: [section, cellX, cellZ]. */
 export const CRATES: [string, number, number][] = [
+  ['assembly', 3, 3],
   ['assembly', 4, 3],
-  ['assembly', 5, 3],
-  ['assembly', 4, 4],
 ];
+
+export type Stock = { id: string; item: string; cap: number; slots: number; levels: number };
+/** Storage and buffer units: visual stock = crate stacks that fill slot by slot and level by level. */
+export const STOCKS: Stock[] = [
+  { id: 'raw', item: 'ore', cap: 24, slots: 4, levels: 3 },
+  { id: 'wip', item: 'ingot', cap: 12, slots: 4, levels: 3 },
+  { id: 'fin', item: 'frame', cap: 16, slots: 4, levels: 3 },
+];
+/** Main flow chain: unload port (inlet) -> raw storage -> machines -> finished storage -> load port (outlet). */
+export const FLOW: string[] = ['in', 'raw', 'sm', 'wip', 'pr', 'as', 'fin', 'out'];
+
+/** Visible crate levels per slot for a stock quantity: fills slot by slot, level by level. */
+export function stackLevels(qty: number, st: Stock): number[] {
+  const per = st.cap / st.slots;
+  const out: number[] = [];
+  for (let i = 0; i < st.slots; i++) {
+    const inSlot = Math.max(0, Math.min(per, qty - i * per));
+    out.push(inSlot <= 0 ? 0 : Math.max(1, Math.ceil((inSlot / per) * st.levels - 1e-9)));
+  }
+  return out;
+}
+
+/**
+ * Small deterministic stock simulation. Each storage fills from its incoming belt and drains to
+ * its outgoing belt; machines stall when their input store is empty or their output store is full,
+ * so the stacks rise and fall over time.
+ */
+export class StockSim {
+  qty = new Map<string, number>();
+  stalled = new Map<string, boolean>();
+  constructor(public stocks: Stock[] = STOCKS) {
+    for (const s of stocks) this.qty.set(s.id, s.id === 'raw' ? s.cap * 0.5 : s.cap * 0.35);
+  }
+  get(id: string) {
+    return this.qty.get(id) ?? 0;
+  }
+  cap(id: string) {
+    return this.stocks.find((s) => s.id === id)!.cap;
+  }
+  step(dt: number) {
+    const q = this.qty;
+    const add = (id: string, v: number) =>
+      q.set(id, Math.max(0, Math.min(this.cap(id), q.get(id)! + v)));
+    // Unload port delivers ore in batches, so raw storage fills while a batch arrives and drains between.
+    const arriving = Math.sin(this.t * 0.18 + 1.2) > -0.1;
+    if (arriving) add('raw', 4.2 * dt);
+    // Smelter: 2 ore -> 1 ingot, into the WIP buffer.
+    const smOk = q.get('raw')! > 0.01 && q.get('wip')! < this.cap('wip') - 0.01;
+    this.stalled.set('sm', !smOk);
+    if (smOk) {
+      add('raw', -2.4 * dt);
+      add('wip', 1.2 * dt);
+    }
+    // Press: ingot -> plate, needs ingots in the buffer.
+    const prOk = q.get('wip')! > 0.01;
+    this.stalled.set('pr', !prOk);
+    if (prOk) add('wip', -1.1 * dt);
+    // Assembler: plate -> frame, into finished storage; stalls when it is full.
+    const asOk = prOk && q.get('fin')! < this.cap('fin') - 0.01;
+    this.stalled.set('as', !asOk);
+    if (asOk) add('fin', 0.5 * dt);
+    // Load port ships frames out, in bursts so the finished store visibly drains.
+    this.t += dt;
+    const shipping = Math.sin(this.t * 0.25) > -0.2;
+    this.shipping = shipping;
+    if (shipping) add('fin', -0.9 * dt);
+  }
+  t = 0;
+  shipping = true;
+}
 
 export const sectionById = (id: string | null) => SECTIONS.find((s) => s.id === id);
 export const sectionRect = (s: Section) => ({
@@ -264,7 +396,7 @@ export function validateLayout(): string[] {
   for (const m of MACHINES) {
     if (![...m.cell, ...m.size].every(isInt)) errs.push(m.id + ' not on integer cells');
     if (isGate(m)) {
-      const wall = m.id === 'in' ? GATE_SPAN.inlet : GATE_SPAN.outlet;
+      const wall = m.gate === 'inlet' ? GATE_SPAN.inlet : GATE_SPAN.outlet;
       if (m.cell[0] !== wall.x || m.cell[1] !== (wall.z0 + wall.z1) / 2)
         errs.push(m.id + ' not centred on its wall opening');
       continue;
@@ -311,7 +443,7 @@ export function validateLayout(): string[] {
       continue;
     }
     rt.pts.forEach(([x, z], i) => {
-      if (!isInt(x) || !isInt(z)) errs.push(tag + ' point off grid');
+      if (!Number.isInteger(x * 2) || !Number.isInteger(z * 2)) errs.push(tag + ' point off grid');
       if (x < I.x0 || x > I.x1 || z < I.z0 || z > I.z1) errs.push(tag + ' leaves the interior');
       const onWall = Math.abs(x) === 8;
       const gate = i === 0 ? A : i === rt.pts.length - 1 ? B : null;
@@ -351,5 +483,27 @@ export function validateLayout(): string[] {
       }
     }
   }
+  // Flow rule: unload port (inlet) -> raw storage -> machines -> finished storage -> load port (outlet).
+  for (let i = 0; i + 1 < FLOW.length; i++) {
+    const a = FLOW[i],
+      b = FLOW[i + 1];
+    if (!ROUTES.some((r) => r.from === a && r.to === b)) errs.push('flow missing ' + a + '->' + b);
+  }
+  const gates = MACHINES.filter(isGate);
+  if (gates.map((g) => g.gate).join() !== 'inlet,outlet')
+    errs.push('gates must be inlet then outlet');
+  if (MACHINES.some((m) => m.kind === ('unload' as Kind) || m.kind === ('load' as Kind)))
+    errs.push('unload/load ports are the gates, not separate objects');
+  for (const st of STOCKS) {
+    const m = MACHINES.find((x) => x.id === st.id);
+    if (!m || (m.kind !== 'storage' && m.kind !== 'buffer')) errs.push(st.id + ' is not storage');
+    else if (m.size[0] * m.size[1] < st.slots) errs.push(st.id + ' has more slots than cells');
+  }
+  // Storage sits next to its port: raw storage by the inlet, finished storage by the outlet.
+  const raw = MACHINES.find((m) => m.id === 'raw')!;
+  const fin = MACHINES.find((m) => m.id === 'fin')!;
+  if (raw.cell[0] - INTERIOR.x0 > 2) errs.push('raw storage is not near the inlet');
+  if (INTERIOR.x1 - (fin.cell[0] + fin.size[0]) > 2)
+    errs.push('finished storage is not near the outlet');
   return errs;
 }

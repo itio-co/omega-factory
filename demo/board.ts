@@ -8,7 +8,10 @@ import {
   MACHINES,
   ROUTES,
   SECTIONS,
+  STOCKS,
+  StockSim,
   center,
+  stackLevels,
   crossings,
   isGate,
   sectionById,
@@ -17,7 +20,16 @@ import {
 } from './layout';
 
 // Factory Mode shows only the inside of the factory: everything flows through the inlet and outlet.
-type Kind = 'supplier' | 'import' | 'smelter' | 'press' | 'assembler' | 'export' | 'customer';
+type Kind =
+  | 'supplier'
+  | 'import'
+  | 'storage'
+  | 'buffer'
+  | 'smelter'
+  | 'press'
+  | 'assembler'
+  | 'export'
+  | 'customer';
 const SHORT: Record<string, string> = {
   ore: 'Ore',
   ingot: 'Ingot',
@@ -46,15 +58,31 @@ function machine(kind: Kind, p: Palette): Built {
     const head = add(part(G.rbox(0.6, 0.3, 0.6, 0.08), p.mat('accent'), -0.6, 1.85, -0.6));
     return { group: g, tick: (t) => (head.rotation.y = t * 1.6) };
   }
+  // Wall gates drawn as their physical form: a loading dock (bay door, platform, bumpers).
+  // The inlet is the Unload Port, the outlet is the Load Port.
   if (kind === 'import' || kind === 'export') {
     const c = kind === 'import' ? 'a2' : 'accent';
-    add(part(G.rbox(0.42, 1.7, 0.6, 0.12), p.mat(c), -0.75, 1.05, 0));
-    add(part(G.rbox(0.42, 1.7, 0.6, 0.12), p.mat(c), 0.75, 1.05, 0));
-    add(part(G.rbox(2.0, 0.42, 0.7, 0.14), p.mat(c), 0, 2.05, 0));
+    const f = kind === 'import' ? 1 : -1;
+    // Bay door frame and a door that slides up and down.
+    add(part(G.rbox(0.34, 2.1, 0.5, 0.1), p.mat('light'), -0.95, 1.2, 0));
+    add(part(G.rbox(0.34, 2.1, 0.5, 0.1), p.mat('light'), 0.95, 1.2, 0));
+    add(part(G.rbox(2.3, 0.36, 0.56, 0.1), p.mat(c), 0, 2.35, 0));
     const door = add(
-      part(G.rbox(1.0, 1.3, 0.12, 0.05), p.mat('glass', { rough: 0.25 }), 0, 0.9, 0),
+      part(G.rbox(1.55, 1.7, 0.1, 0.04), p.mat('metal', { metal: 0.3, rough: 0.5 }), 0, 1.1, 0),
     );
-    return { group: g, tick: (t) => (door.position.y = 0.9 + Math.sin(t * 2) * 0.06) };
+    for (let k = 0; k < 4; k++)
+      add(part(G.rbox(1.5, 0.04, 0.03, 0.01), p.mat('dark'), 0, 0.5 + k * 0.4, 0.06 * f, false));
+    // Dock platform on the inside, with a hazard stripe on its lip and two rubber bumpers.
+    add(part(G.rbox(2.2, 0.34, 1.1, 0.06), p.mat('slabSide'), 0, 0.3, 0.75 * f));
+    add(part(G.rbox(2.2, 0.06, 0.12, 0.02), p.mat('accent'), 0, 0.49, 1.27 * f, false));
+    for (const x of [-0.7, 0.7])
+      add(part(G.rbox(0.34, 0.22, 0.16, 0.05), p.mat('dark'), x, 0.32, 1.36 * f, false));
+    // Small canopy over the bay.
+    add(part(G.rbox(2.5, 0.1, 1.0, 0.04), p.mat(c), 0, 2.62, 0.45 * f));
+    return {
+      group: g,
+      tick: (t) => (door.position.y = 1.1 + (Math.sin(t * 0.8) * 0.5 + 0.5) * 0.35),
+    };
   }
   if (kind === 'smelter') {
     add(part(G.rbox(1.9, 1.5, 1.6, 0.22), p.mat('a3'), 0, 0.99, 0));
@@ -128,6 +156,20 @@ function machine(kind: Kind, p: Palette): Built {
     add(ring);
     add(part(G.cyl(0.12, 0.12, 0.9), p.mat('metal'), 0, 0.95, 0));
     return { group: g, tick: (t) => (ring.rotation.z = t * 0.9) };
+  }
+  if (kind === 'storage' || kind === 'buffer') {
+    // Pallet rack: deck, four posts, one shelf. Crate stacks are added per storage unit later.
+    const w = 2.2;
+    add(part(G.rbox(w, 0.12, w, 0.04), p.mat('dark'), 0, 0.3, 0));
+    for (const x of [-w / 2 + 0.1, w / 2 - 0.1])
+      for (const z of [-w / 2 + 0.1, w / 2 - 0.1])
+        add(
+          part(G.rbox(0.12, 2.0, 0.12, 0.03), p.mat(kind === 'buffer' ? 'a2' : 'a1'), x, 1.24, z),
+        );
+    add(
+      part(G.rbox(w + 0.1, 0.1, w + 0.1, 0.03), p.mat(kind === 'buffer' ? 'a2' : 'a1'), 0, 2.26, 0),
+    );
+    return { group: g };
   }
   // customer shop
   add(part(G.rbox(2.0, 1.4, 1.6, 0.2), p.mat('light'), 0, 0.94, 0));
@@ -293,6 +335,8 @@ export function startBoard(container: HTMLElement) {
     root.add(outer);
     stage.pickables.push(outer);
     built.set(m.id, { group: outer, tick: model.tick, m, pop: reduced ? 1 : -i * 0.12, base });
+    // Gates (Unload Port / Load Port) carry no floating label; their name shows in the tap sheet only.
+    if (isGate(m)) return;
     stage.label(
       outer,
       m.name,
@@ -304,6 +348,46 @@ export function startBoard(container: HTMLElement) {
       },
     );
   });
+  // Storage stacks: one crate per level per slot; visible count follows the simulated quantity.
+  const sim = new StockSim();
+  const CRATE_H = 0.42;
+  const stacks = STOCKS.map((st) => {
+    const b = built.get(st.id)!;
+    const m = b.m;
+    const cols = m.size[0] >= 2 ? 2 : 1;
+    const rows = Math.ceil(st.slots / cols);
+    const crates: THREE.Mesh[][] = [];
+    for (let i = 0; i < st.slots; i++) {
+      const cx = ((i % cols) - (cols - 1) / 2) * 0.85;
+      const cz = (Math.floor(i / cols) - (rows - 1) / 2) * 0.85;
+      const col: THREE.Mesh[] = [];
+      for (let l = 0; l < st.levels; l++) {
+        const c = part(
+          G.rbox(0.66, CRATE_H - 0.04, 0.66, 0.07),
+          p.mat(st.item),
+          cx,
+          0.36 + CRATE_H / 2 + l * CRATE_H,
+          cz,
+        );
+        c.visible = false;
+        b.group.children[0].add(c);
+        col.push(c);
+      }
+      crates.push(col);
+    }
+    return { st, crates, shown: -1 };
+  });
+  const updateStacks = () => {
+    for (const s of stacks) {
+      const lv = stackLevels(sim.get(s.st.id), s.st);
+      const key = lv.reduce((a, b) => a + b, 0);
+      if (key === s.shown) continue;
+      s.shown = key;
+      lv.forEach((n, i) => s.crates[i].forEach((c, l) => (c.visible = l < n)));
+    }
+  };
+  updateStacks();
+
   const planeTags: THREE.Object3D[] = [];
   for (const s of SECTIONS) {
     const r = sectionRect(s);
@@ -412,6 +496,11 @@ export function startBoard(container: HTMLElement) {
       for (const r of routes) r.mesh.scale.y = Math.max(0.001, easeOutBack(draw));
       placePackets(clamp01((built01 - 1.6) / 0.4));
     }
+    if (stage.playing) {
+      sim.step(dt);
+      updateStacks();
+      busy = true;
+    }
     if (stage.playing && !reduced) {
       for (const b of built.values()) b.tick?.(t);
       phase += dt;
@@ -429,6 +518,7 @@ export function startBoard(container: HTMLElement) {
     'Tap a machine, belt or floor plane for details',
     'Drag to orbit · pinch to zoom · two fingers to pan',
     'Everything sits on the grid; belts cross planes at the dots',
+    'Unload Port is the inlet, Load Port is the outlet; storage stacks show stock',
     'Palette switches Diorama / Sky Lab',
   ]);
   let credits = 1240;
@@ -448,10 +538,11 @@ export function startBoard(container: HTMLElement) {
     paintPackets();
     gridMat.color.set(p.theme.colors.gridLine);
     const dots = container.querySelectorAll<HTMLElement>('.tag i');
-    MACHINES.forEach(
+    const labelled = MACHINES.filter((m) => !isGate(m));
+    labelled.forEach(
       (m, i) => (dots[i].style.background = p.theme.colors[m.output ?? m.input ?? 'accent']),
     );
-    planeTags.forEach((_, i) => (dots[MACHINES.length + i].style.background = p.theme.colors.a1));
+    planeTags.forEach((_, i) => (dots[labelled.length + i].style.background = p.theme.colors.a1));
   };
   stage.onPick = (pick) => {
     if (!pick) {
@@ -468,6 +559,17 @@ export function startBoard(container: HTMLElement) {
       ring.scale.setScalar(isGate(b.m) ? 0.8 : 1);
       ring.visible = true;
       const rows: [string, string][] = [];
+      const stock = STOCKS.find((x) => x.id === b.m.id);
+      if (stock) {
+        rows.push(['Item', SHORT[stock.item]]);
+        rows.push(['Stock', Math.floor(sim.get(stock.id)) + ' / ' + stock.cap]);
+        rows.push(['Fill', Math.round((sim.get(stock.id) / stock.cap) * 100) + '%']);
+        if (b.m.section) rows.push(['Plane', sectionById(b.m.section)!.name]);
+        hud.open(b.m.name, tone, status, rows, b.m.note);
+        stage.invalidate();
+        return;
+      }
+      if (isGate(b.m)) rows.push(['Role', b.m.gate === 'inlet' ? 'Inlet' : 'Outlet']);
       if (b.m.input) rows.push(['In', SHORT[b.m.input]]);
       if (b.m.output) rows.push(['Out', SHORT[b.m.output]]);
       rows.push(['Rate', b.m.rate]);
