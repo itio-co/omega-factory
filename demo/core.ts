@@ -138,6 +138,8 @@ export class Stage {
   private introFrom = new THREE.Spherical();
   private introTo = new THREE.Spherical();
   private fitSph = new THREE.Spherical();
+  private panBox: { w: number; d: number } | null = null;
+  private zoomRange = { min: 0.4, max: 1.3 };
   private labelLayer: HTMLElement;
   private extent = { w: 24, d: 14 };
   portrait = false;
@@ -239,6 +241,18 @@ export class Stage {
     this.dirty = true;
   }
 
+  /** Keep the camera inside the board: pan target within a box (board units), zoom within a range of the fitted distance. */
+  limitView(box: { w: number; d: number }, min: number, max: number) {
+    this.panBox = box;
+    this.zoomRange = { min, max };
+    this.applyZoomRange();
+  }
+  private applyZoomRange() {
+    if (!this.panBox) return;
+    this.controls.minDistance = this.fitSph.radius * this.zoomRange.min;
+    this.controls.maxDistance = this.fitSph.radius * this.zoomRange.max;
+  }
+
   /** Board extent in world units (width along x, depth along z) for camera fitting. */
   setExtent(w: number, d: number) {
     this.extent = { w, d };
@@ -274,6 +288,7 @@ export class Stage {
     );
     const azimuth = this.portrait ? -0.35 : -0.5;
     this.fitSph.set(dist, polar, azimuth);
+    this.applyZoomRange();
     this.scene.fog = new THREE.Fog(this.palette.theme.colors.bg, dist * 1.5, dist * 3);
     this.controls.target.set(0, 0, 0);
     if (animate && !this.quality.reducedMotion) {
@@ -393,6 +408,20 @@ export class Stage {
     this.controls.autoRotate =
       this.playing && idle && !this.quality.reducedMotion && this.introT < 0;
     if (this.controls.enabled && this.controls.update(dt)) need = true;
+    if (this.panBox) {
+      const hw = this.portrait ? this.panBox.d : this.panBox.w;
+      const hd = this.portrait ? this.panBox.w : this.panBox.d;
+      const tg = this.controls.target;
+      const nx = Math.max(-hw, Math.min(hw, tg.x)),
+        nz = Math.max(-hd, Math.min(hd, tg.z));
+      if (nx !== tg.x || nz !== tg.z) {
+        this.camera.position.x += nx - tg.x;
+        this.camera.position.z += nz - tg.z;
+        tg.x = nx;
+        tg.z = nz;
+        need = true;
+      }
+    }
     if (this.controls.autoRotate) need = true;
     const t = now / 1000;
     for (const a of this.animators) if (a(dt, t)) need = true;

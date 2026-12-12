@@ -13,19 +13,9 @@ type Machine = {
   rate: string;
   note: string;
 };
+// Factory Mode shows only the inside of the factory: everything flows through the inlet and outlet.
 // Sample data: a small ore → frame line, so the demo runs with no backend.
 const MACHINES: Machine[] = [
-  {
-    id: 'sup',
-    kind: 'supplier',
-    name: 'Ore supplier',
-    x: -10.6,
-    z: 0,
-    input: null,
-    output: 'ore',
-    rate: '2.4/s',
-    note: 'Mines iron ore for 2 CR a unit.',
-  },
   {
     id: 'in',
     kind: 'import',
@@ -81,26 +71,13 @@ const MACHINES: Machine[] = [
     rate: '0.5/s',
     note: 'Ships frames out of the factory.',
   },
-  {
-    id: 'cu',
-    kind: 'customer',
-    name: 'Customer',
-    x: 10.6,
-    z: 0,
-    input: 'frame',
-    output: null,
-    rate: '0.5/s',
-    note: 'Buys frames for 110 CR each.',
-  },
 ];
 const ROUTES: [string, string, string][] = [
-  ['sup', 'in', 'ore'],
   ['in', 'sm', 'ore'],
   ['in', 'pr', 'ore'],
   ['sm', 'pr', 'ingot'],
   ['pr', 'as', 'plate'],
   ['as', 'out', 'frame'],
-  ['out', 'cu', 'frame'],
 ];
 const SHORT: Record<string, string> = {
   ore: 'Ore',
@@ -222,18 +199,6 @@ function machine(kind: Kind, p: Palette): Built {
 }
 
 function decor(p: Palette, root: THREE.Group) {
-  const trees: [number, number, number][] = [
-    [-10.6, 5.6, 1],
-    [-9.4, 5.9, 0.75],
-    [10.6, -5.6, 0.9],
-    [10.4, 5.4, 1.1],
-  ];
-  for (const [x, z, s] of trees) {
-    root.add(part(G.cyl(0.12, 0.16, 0.7), p.mat('trunk'), x, 0.35 * s, z));
-    const crown = part(G.sphere(0.6), p.mat('leaf', { rough: 0.9 }), x, 1.05 * s, z);
-    crown.scale.setScalar(s);
-    root.add(crown);
-  }
   const crates: [number, number][] = [
     [5.2, 4.0],
     [5.9, 3.8],
@@ -297,7 +262,7 @@ function enclosure(p: Palette, root: THREE.Group) {
     [hx, g],
   ])
     root.add(part(G.rbox(0.56, H + 0.5, 0.56, 0.14), p.mat('dark'), x, (H + 0.5) / 2 + 0.08, z));
-  // Direction arrows on the ground: inward at the inlet, outward at the outlet.
+  // Direction arrows on each gate's floor pad (both point +x: in at the inlet, out at the outlet).
   const arrow = (x: number, sign: number, role: string) => {
     const a = part(
       G.cone(0.32, 0.6),
@@ -310,8 +275,8 @@ function enclosure(p: Palette, root: THREE.Group) {
     a.rotation.z = -sign * (Math.PI / 2);
     root.add(a);
   };
-  arrow(-hx - 1.25, 1, 'a2');
-  arrow(hx + 1.25, 1, 'accent');
+  arrow(-hx + 0.9, 1, 'a2');
+  arrow(hx - 0.9, 1, 'accent');
   // Floor pads inside each gate.
   root.add(part(G.rbox(1.4, 0.04, GATE_W - 0.4, 0.02), p.mat('a2'), -hx + 0.9, 0.1, 0, false));
   root.add(part(G.rbox(1.4, 0.04, GATE_W - 0.4, 0.02), p.mat('accent'), hx - 0.9, 0.1, 0, false));
@@ -324,17 +289,18 @@ export function startBoard(container: HTMLElement) {
   const reduced = stage.quality.reducedMotion;
   const root = stage.root;
 
-  const slab = part(G.rbox(25, 1.0, 15, 0.45), p.mat('slab'), 0, -0.5, 0);
+  const slab = part(G.rbox(19.4, 1.0, 14.2, 0.45), p.mat('slab'), 0, -0.5, 0);
   root.add(slab);
-  const floor = part(G.rbox(22.8, 0.12, 12.8, 0.06), p.mat('floor'), 0, 0.02, 0, false);
+  const floor = part(G.rbox(18.4, 0.12, 13.0, 0.06), p.mat('floor'), 0, 0.02, 0, false);
   root.add(floor);
-  for (let i = -5; i <= 5; i++) {
-    const line = part(G.rbox(0.04, 0.02, 12.4, 0.01), p.mat('grid'), i * 2, 0.09, 0, false);
+  for (let i = -4; i <= 4; i++) {
+    const line = part(G.rbox(0.04, 0.02, 12.6, 0.01), p.mat('grid'), i * 2, 0.09, 0, false);
     root.add(line);
   }
   decor(p, root);
   enclosure(p, root);
-  stage.setExtent(25, 15);
+  stage.setExtent(19.4, 14.2);
+  stage.limitView({ w: 6.5, d: 4.5 }, 0.5, 1.15);
 
   const ring = part(
     G.torus(1.65, 0.07),
