@@ -2910,3 +2910,11 @@ a {
 .world-map-viewport {
   touch-action: none;
 }
+
+.app-version {
+  margin: 10px 2px 0;
+  font-size: 10px;
+  letter-spacing: 0.4px;
+  color: #8a907e;
+  text-align: right;
+}
