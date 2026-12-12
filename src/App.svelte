@@ -412,7 +412,7 @@
         </div>
       </section>
     </main>
-    <FactorySidebar {session} />
+    <FactorySidebar {session} factory3d={features.factory3d} />
   </div>
   <footer class="controlbar">
     <div class="simulation-controls">

@@ -3,6 +3,7 @@
  * schema, merges them section by section (later documents replace earlier sections), then runs the model
  * rules. Every issue carries the file, line and column of the YAML node it is about.
  */
+import { littlesLaw } from './time';
 import { frontendFor, type FrontendResult } from './frontend';
 import type { z } from 'zod';
 import type { InfoSystem } from './schema';
@@ -498,6 +499,35 @@ function rules(m: Omit<Model, 'C' | 'layout'>, layout: Layout, C: Cat): Issue[] 
                 ' MW (runs at ' +
                 Math.round(s.throttle * 100) +
                 '%)',
+              P,
+              'warning',
+            );
+        }
+      } catch (err) {
+        e(c.id + ': ' + (err as Error).message, P);
+      }
+    }
+    if (c.leadTime !== undefined && c.stock) {
+      try {
+        const lt = parseQty(c.leadTime);
+        if (lt.dim !== 'time' || lt.per) e(c.id + ': leadTime must be a time, got ' + lt.dim, P);
+        else {
+          const thr = ins
+            .filter((x) => rootOf(x.cargo) === 'matter')
+            .reduce((s, x) => s + (x.rate ?? 0), 0);
+          const ll = littlesLaw({ wip: c.stock.cap, throughput: thr, leadTime: lt.v });
+          if (!ll.ok)
+            e(
+              c.id +
+                ": Little's law: " +
+                c.stock.cap +
+                ' in stock at ' +
+                thr +
+                '/s means a lead time of ' +
+                +(c.stock.cap / (thr || 1)).toFixed(1) +
+                ' s, not ' +
+                lt.v +
+                ' s',
               P,
               'warning',
             );

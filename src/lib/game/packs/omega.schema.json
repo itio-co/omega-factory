@@ -311,6 +311,18 @@
               "component"
             ]
           },
+          "timeScale": {
+            "type": "string",
+            "enum": [
+              "s",
+              "min",
+              "h",
+              "shift",
+              "day",
+              "month",
+              "year"
+            ]
+          },
           "kpis": {
             "default": [],
             "type": "array",
@@ -690,6 +702,24 @@
                 "additionalProperties": false
               },
               "demand": {
+                "type": [
+                  "string",
+                  "number"
+                ]
+              },
+              "timeScale": {
+                "type": "string",
+                "enum": [
+                  "s",
+                  "min",
+                  "h",
+                  "shift",
+                  "day",
+                  "month",
+                  "year"
+                ]
+              },
+              "leadTime": {
                 "type": [
                   "string",
                   "number"

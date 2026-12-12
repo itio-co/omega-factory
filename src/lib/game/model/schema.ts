@@ -4,6 +4,7 @@
  * Locked: exactly three root flow kinds, matter, energy and information. Everything else is a subtype.
  */
 import { z } from 'zod';
+import { TIME_LEVEL_IDS } from './time';
 import {
   CARRIERS,
   INFRA_KINDS,
@@ -118,6 +119,8 @@ export const System = z
       })
       .strict(),
     granularity: z.enum(GRANULARITY).default('site'),
+    /** Time level this system is normally viewed at (space level x time level). */
+    timeScale: z.enum(TIME_LEVEL_IDS).optional(),
     kpis: z.array(z.string()).default([]),
     horizon: z.string().optional(),
     view: z.enum(['world', 'board']).default('world'),
@@ -201,6 +204,10 @@ export const Component = z
       .optional(),
     /** Energy input the process needs (power), e.g. "1.4 MW". This is the E-input of its (M, E, I) bundle. */
     demand: qty.optional(),
+    /** Characteristic time scale (belt: s, machine: min, plant: shift); coarser views average it into rates. */
+    timeScale: z.enum(TIME_LEVEL_IDS).optional(),
+    /** Declared lead time through this node, e.g. "2 h"; checked against Little's law with its stock and inflow. */
+    leadTime: qty.optional(),
     /** Energy roles. */
     source: z.enum(ENERGY_SOURCES).optional(),
     store: z.enum(ENERGY_STORES).optional(),
