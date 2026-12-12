@@ -14,6 +14,9 @@ export const ICONS = {
   globe: svg(
     '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c3 3.2 3 14.8 0 18"/><path d="M12 3c-3 3.2-3 14.8 0 18"/>',
   ),
+  network: svg(
+    '<circle cx="5" cy="6" r="2.2"/><circle cx="5" cy="18" r="2.2"/><circle cx="19" cy="12" r="2.6"/><path d="M7 7l10 4"/><path d="M7 17l10-4"/>',
+  ),
   bolt: svg('<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>'),
   coin: svg(
     '<circle cx="12" cy="12" r="8"/><path d="M9.5 9.5h4a1.5 1.5 0 0 1 0 3h-3a1.5 1.5 0 0 0 0 3h4"/>',

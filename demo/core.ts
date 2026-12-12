@@ -478,13 +478,23 @@ export class Stage {
 
 /** Minimal HUD shared by both pages: icon-only top bar, stats pill, tap-only detail sheet. */
 export type SheetRow = [string, string];
+export interface HudHost {
+  playing: boolean;
+  readonly theme: Theme;
+  setTheme(id: ThemeId): void;
+  fit(animate: boolean): void;
+  invalidate(): void;
+}
 export class Hud {
+  onView: (v: 'physical' | 'logical') => void = () => {};
+  onClose: () => void = () => {};
+  private views: HTMLElement | null = null;
   private sheet: HTMLElement;
   private help: HTMLElement;
   private stats: HTMLElement;
   private playBtn: HTMLButtonElement;
   constructor(
-    private stage: Stage,
+    private stage: HudHost,
     page: 'board' | 'world',
     helpLines: string[],
   ) {
@@ -553,6 +563,33 @@ export class Hud {
     this.sheet.setAttribute('aria-live', 'polite');
     document.body.appendChild(this.sheet);
   }
+  /** Physical / Logical switch for the world page (icons only, under the top bar). */
+  addViews(initial: 'physical' | 'logical') {
+    const v = document.createElement('nav');
+    v.className = 'seg viewseg';
+    v.setAttribute('aria-label', 'World view');
+    v.innerHTML =
+      '<button data-v="physical" aria-label="Physical view (globe)">' +
+      ICONS.globe +
+      '</button><button data-v="logical" aria-label="Logical view (network)">' +
+      ICONS.network +
+      '</button>';
+    document.body.appendChild(v);
+    this.views = v;
+    this.setView(initial);
+    v.querySelectorAll('button').forEach((b) =>
+      b.addEventListener('click', () => {
+        const next = b.dataset.v as 'physical' | 'logical';
+        this.setView(next);
+        this.onView(next);
+      }),
+    );
+  }
+  setView(v: 'physical' | 'logical') {
+    this.views
+      ?.querySelectorAll('button')
+      .forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+  }
   private syncPlay() {
     this.playBtn.innerHTML = this.stage.playing ? ICONS.pause : ICONS.play;
     this.playBtn.setAttribute('aria-label', this.stage.playing ? 'Pause' : 'Play');
@@ -582,7 +619,10 @@ export class Hud {
       dl.append(dt, dd);
     }
     if (note) (this.sheet.querySelector('p') as HTMLElement).textContent = note;
-    (this.sheet.querySelector('.close') as HTMLButtonElement).onclick = () => this.close();
+    (this.sheet.querySelector('.close') as HTMLButtonElement).onclick = () => {
+      this.close();
+      this.onClose();
+    };
     this.sheet.classList.add('open');
   }
   close() {

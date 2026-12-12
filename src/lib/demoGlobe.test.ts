@@ -1,0 +1,153 @@
+import { describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+
+// A smoke test for the demo globe with a stub DOM and a stub WebGL renderer: no browser needed.
+class Fake {
+  style: Record<string, string> = {};
+  children: Fake[] = [];
+  dataset: Record<string, string> = {};
+  listeners: Record<string, ((e: unknown) => void)[]> = {};
+  classList = { add() {}, remove() {}, toggle() {}, contains: () => false };
+  clientWidth = 400;
+  clientHeight = 800;
+  hidden = false;
+  innerHTML = '';
+  textContent = '';
+  className = '';
+  onclick: unknown = null;
+  tabIndex = 0;
+  addEventListener(t: string, f: (e: unknown) => void) {
+    (this.listeners[t] ??= []).push(f);
+  }
+  fire(t: string, e: Record<string, unknown> = {}) {
+    for (const f of this.listeners[t] ?? []) f({ preventDefault() {}, pointerId: 1, ...e });
+  }
+  appendChild(c: Fake) {
+    this.children.push(c);
+    return c;
+  }
+  remove() {}
+  append(...c: Fake[]) {
+    this.children.push(...c);
+  }
+  querySelector() {
+    return new Fake();
+  }
+  querySelectorAll() {
+    return [] as Fake[];
+  }
+  setAttribute() {}
+  setPointerCapture() {}
+  getContext() {
+    return {};
+  }
+  getBoundingClientRect() {
+    return { left: 0, top: 0, width: 400, height: 800 };
+  }
+}
+vi.mock('three', async (orig) => {
+  const t = await orig<typeof import('three')>();
+  class StubRenderer {
+    domElement = new Fake();
+    info = { autoReset: true, reset() {}, render: { calls: 0, triangles: 0 } };
+    renders = 0;
+    setPixelRatio() {}
+    setSize() {}
+    getPixelRatio() {
+      return 1;
+    }
+    render() {
+      this.renders++;
+    }
+  }
+  return { ...t, WebGLRenderer: StubRenderer };
+});
+
+describe('globe smoke test', () => {
+  it('loads, zooms to regions, picks, and switches views without throwing', async () => {
+    const frames: ((t: number) => void)[] = [];
+    const body = new Fake();
+    vi.stubGlobal('document', {
+      body,
+      hidden: false,
+      baseURI: 'http://x/',
+      createElement: () => new Fake(),
+      querySelector: () => null,
+      addEventListener() {},
+    });
+    vi.stubGlobal('window', { devicePixelRatio: 2 });
+    vi.stubGlobal('location', { search: '?theme=skylab', href: 'http://x/world.html' });
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+      },
+    );
+    vi.stubGlobal('requestAnimationFrame', (f: (t: number) => void) => frames.push(f));
+    vi.stubGlobal('fetch', async (u: URL) => {
+      const path = 'demo/public/' + u.pathname.replace(/^\//, '');
+      try {
+        const txt = readFileSync(path, 'utf8');
+        return { ok: true, json: async () => JSON.parse(txt) };
+      } catch {
+        return { ok: false, json: async () => ({}) };
+      }
+    });
+    const { startGlobe } = await import('../../demo/globe');
+    const container = new Fake();
+    const g = startGlobe(container as unknown as HTMLElement) as unknown as Record<string, any>;
+    expect(g).toBeTruthy();
+    let now = 1000;
+    const step = async (n: number) => {
+      for (let i = 0; i < n; i++) {
+        now += 16;
+        const batch = frames.splice(0);
+        for (const f of batch) f(now);
+        if (i % 10 === 0) await new Promise((r) => setTimeout(r, 1));
+      }
+    };
+    await step(30);
+    await new Promise((r) => setTimeout(r, 300));
+    await step(150);
+    expect(g.countries.length).toBeGreaterThan(200);
+    expect(g.land).toBeTruthy();
+    expect(g.nodes.every((n: any) => n.country !== '')).toBe(true);
+    expect(g.nodes.find((n: any) => n.def.id === 'f1').country).toBe('THA');
+
+    // zoom in over Thailand: wheel up many times
+    const canvas = g.renderer.domElement as Fake;
+    for (let i = 0; i < 40; i++) canvas.fire('wheel', { deltaY: -200 });
+    await step(120);
+    await new Promise((r) => setTimeout(r, 200));
+    await step(60);
+    const tha = g.regions.get('THA');
+    expect(tha?.status).toBe('ready');
+    expect(g.regionsOn).toBe(true);
+    expect(g.hidden.has('THA')).toBe(true);
+    expect(g.cam.dist).toBeLessThan(10 * 1.2);
+
+    // tap the middle of the screen: a region of Thailand or a node
+    canvas.fire('pointerdown', { clientX: 200, clientY: 400 });
+    canvas.fire('pointerup', { clientX: 200, clientY: 400 });
+    await step(5);
+    expect(g.sel).toBeTruthy();
+
+    // Physical -> Logical -> Physical
+    g.setView('logical');
+    await step(60);
+    expect(g.b).toBe(1);
+    expect(g.globeGroup.visible).toBe(false);
+    const pos = g.nodes.map((n: any) => n.root.position.toArray());
+    expect(pos.flat().every((v: number) => Number.isFinite(v))).toBe(true);
+    canvas.fire('pointerdown', { clientX: 10, clientY: 10 });
+    canvas.fire('pointerup', { clientX: 10, clientY: 10 });
+    g.setView('physical');
+    await step(60);
+    expect(g.b).toBe(0);
+    expect(g.globeGroup.visible).toBe(true);
+    g.setTheme('diorama');
+    await step(5);
+    expect(g.renderer.renders).toBeGreaterThan(50);
+  });
+});

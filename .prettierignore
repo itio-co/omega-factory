@@ -6,3 +6,5 @@ playwright-report
 package-lock.json
 
 .kido/brains
+
+demo/public/data

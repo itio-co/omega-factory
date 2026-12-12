@@ -42,6 +42,15 @@ const diorama: Theme = {
     plate: '#7895ab',
     gear: '#9a85b8',
     frame: '#6f9a78',
+    ocean: '#a8c9c5',
+    landA: '#e6dfc6',
+    landB: '#d6dcb9',
+    landC: '#eadbbb',
+    landD: '#cdd9c8',
+    border: '#7d8a69',
+    regionLine: '#a89f80',
+    hl: '#e9a93b',
+    atmos: '#fff1c9',
   },
 };
 
@@ -80,6 +89,15 @@ const skylab: Theme = {
     plate: '#8eb2ff',
     gear: '#b39cf2',
     frame: '#6ccfae',
+    ocean: '#8fcdf2',
+    landA: '#fbfdff',
+    landB: '#e5f6ec',
+    landC: '#fff0e3',
+    landD: '#ece6ff',
+    border: '#5f9cc6',
+    regionLine: '#9bc3df',
+    hl: '#ff7f66',
+    atmos: '#c7e8ff',
   },
 };
 
