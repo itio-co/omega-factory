@@ -70,6 +70,12 @@
     font-size: 12px;
     color: #1d2330;
   }
+  @media (max-width: 759px) {
+    /* The mobile dock sits at the bottom; keep the Flame panel above it so the dock stays tappable. */
+    .flame {
+      bottom: calc(150px + env(safe-area-inset-bottom));
+    }
+  }
   header {
     display: flex;
     gap: 10px;
