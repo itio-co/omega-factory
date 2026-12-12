@@ -138,6 +138,8 @@ describe('globe smoke test', () => {
     await step(60);
     expect(g.b).toBe(1);
     expect(g.globeGroup.visible).toBe(false);
+    expect(g.routes.group.visible).toBe(false);
+    expect(g.edges.every((e: any) => e.mesh.visible)).toBe(true);
     const pos = g.nodes.map((n: any) => n.root.position.toArray());
     expect(pos.flat().every((v: number) => Number.isFinite(v))).toBe(true);
     canvas.fire('pointerdown', { clientX: 10, clientY: 10 });
@@ -146,6 +148,39 @@ describe('globe smoke test', () => {
     await step(60);
     expect(g.b).toBe(0);
     expect(g.globeGroup.visible).toBe(true);
+    // physical view: real routes with instanced vehicles, great-circle arcs hidden
+    expect(g.routes.group.visible).toBe(true);
+    expect(g.edges.some((e: any) => e.mesh.visible)).toBe(false);
+    expect(g.routes.vehicleCount).toBeGreaterThan(8);
+    const modes = new Set(g.routes.segs.map((s: any) => s.seg.mode));
+    expect(modes.size).toBe(4);
+    // tap a route line in screen space and read the sheet
+    const so = g.routes.segs.find((s: any) => s.seg.mode === 'sea' && s.edge === 'f1-f2');
+    const mid = so.pts[Math.floor(so.pts.length / 2)].clone();
+    const ll: [number, number] = [
+      Math.atan2(mid.x, mid.z) / (Math.PI / 180),
+      Math.asin(mid.y / mid.length()) / (Math.PI / 180),
+    ];
+    g.tw = null;
+    g.cam.lon = ll[0];
+    g.cam.lat = ll[1];
+    g.cam.dist = g.tDist = 24;
+    g.applyCamera();
+    g.camera.updateMatrixWorld(true);
+    const p = mid.clone().project(g.camera);
+    const hit = g.routes.hit(
+      g.camera,
+      (p.x * 0.5 + 0.5) * g.w,
+      (-p.y * 0.5 + 0.5) * g.h,
+      g.w,
+      g.h,
+      14,
+    );
+    expect(hit).toEqual({ kind: 'seg', edge: 'f1-f2', seg: 1 });
+    g.selectEdge('f1-f2', 1);
+    expect(g.sel).toEqual({ kind: 'edge', id: 'f1-f2' });
+    g.selectHub('rotterdam');
+    expect(g.sel.id).toBe('hub:rotterdam');
     g.setTheme('diorama');
     await step(5);
     expect(g.renderer.renders).toBeGreaterThan(50);

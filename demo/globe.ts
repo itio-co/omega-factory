@@ -10,6 +10,8 @@ import {
   part,
   type HudHost,
 } from './core';
+import { RouteLayer } from './routeLayer';
+import { EDGE_ROUTES, MODE_NAME, HUBS, hubById } from './routes';
 import { THEMES, loadThemeId, saveThemeId, type ThemeId } from './themes';
 import {
   bboxOf,
@@ -76,25 +78,25 @@ const NODES: NodeDef[] = [
     id: 's1',
     type: 'supplier',
     name: 'Pilbara ore',
-    lon: 118.6,
-    lat: -22.3,
+    lon: 119.75,
+    lat: -23.35,
     rows: [
       ['Sells', 'Ore'],
       ['Price', '2 CR'],
     ],
-    note: 'External ore supplier.',
+    note: 'Ore from Newman: rail to Port Hedland, a sea lane through the Lombok Strait, then trucks.',
   },
   {
     id: 's2',
     type: 'supplier',
-    name: 'Atacama ore',
-    lon: -70.4,
-    lat: -23.6,
+    name: 'Sishen ore',
+    lon: 23,
+    lat: -27.75,
     rows: [
       ['Sells', 'Ore'],
       ['Price', '2 CR'],
     ],
-    note: 'External ore supplier.',
+    note: 'Ore from South Africa: rail to Saldanha, round the Cape of Good Hope and through Malacca.',
   },
   {
     id: 'c1',
@@ -120,6 +122,30 @@ const NODES: NodeDef[] = [
     ],
     note: 'Customer in Los Angeles.',
   },
+  {
+    id: 'c3',
+    type: 'market',
+    name: 'Duisburg buyer',
+    lon: 6.76,
+    lat: 51.43,
+    rows: [
+      ['Buys', 'Frame'],
+      ['Pays', '104 CR'],
+    ],
+    note: 'Customer in Duisburg, reached by the China-Europe rail corridor.',
+  },
+  {
+    id: 'c4',
+    type: 'market',
+    name: 'Harbour buyer',
+    lon: -74.1,
+    lat: 40.8,
+    rows: [
+      ['Buys', 'Gear'],
+      ['Pays', '52 CR'],
+    ],
+    note: 'Customer in New York harbour, by sea through the Panama Canal.',
+  },
 ];
 const EDGES: EdgeDef[] = [
   { from: 's1', to: 'f1', res: 'ore', vol: 24 },
@@ -127,6 +153,8 @@ const EDGES: EdgeDef[] = [
   { from: 'f1', to: 'c1', res: 'frame', vol: 18 },
   { from: 'f1', to: 'f2', res: 'ingot', vol: 12 },
   { from: 'f2', to: 'c2', res: 'gear', vol: 9 },
+  { from: 'f1', to: 'c3', res: 'frame', vol: 8 },
+  { from: 'f2', to: 'c4', res: 'gear', vol: 7 },
 ];
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
@@ -227,6 +255,7 @@ type RegionState = {
   ranges: { s: number; e: number; shade: number }[];
 };
 
+const hubName = (id: string) => hubById(id).name;
 const wrap = (lon: number) => ((((lon + 180) % 360) + 360) % 360) - 180;
 
 class Globe implements HudHost {
@@ -264,6 +293,9 @@ class Globe implements HudHost {
   private nodes: NodeObj[] = [];
   private edges: EdgeObj[] = [];
   private pickables: THREE.Object3D[] = [];
+  private edgePick: THREE.Object3D[] = [];
+  private routes!: RouteLayer;
+  private selSeg = 0;
   private logPos = new Map<string, THREE.Vector3>();
   private portrait = false;
   private mode: 'physical' | 'logical' = 'physical';
@@ -382,6 +414,7 @@ class Globe implements HudHost {
     this.hlLineMat.color.set(c.hl);
     document.querySelector('meta[name=theme-color]')?.setAttribute('content', c.bg);
     this.paintAll();
+    this.routes?.recolour();
     for (const n of this.nodes)
       n.label.querySelector('i')!.setAttribute('style', 'background:' + this.dot(n.def));
   }
@@ -652,7 +685,7 @@ class Globe implements HudHost {
       );
       mesh.userData.pick = { kind: 'edge', id: def.from + '-' + def.to };
       this.net.add(mesh);
-      this.pickables.push(mesh);
+      this.edgePick.push(mesh);
       const packets: THREE.Mesh[] = [];
       const n = Math.max(2, Math.round(def.vol / 5));
       for (let k = 0; k < n; k++) {
@@ -669,9 +702,22 @@ class Globe implements HudHost {
       }
       this.edges.push({ def, mesh, curve: new THREE.QuadraticBezierCurve3(), len: 1, packets });
     }
+    this.routes = new RouteLayer(this.palette, R);
+    this.net.add(this.routes.group);
     this.logPos = logicalLayout(NODES, EDGES, this.portrait);
     this.updateNodes();
     this.rebuildEdges(true);
+    this.syncRoutes();
+  }
+  /** Physical view draws the real routes; the logical view keeps the flow graph. */
+  private syncRoutes() {
+    const flow = this.b > 0.15;
+    this.routes.group.visible = this.b < 0.999;
+    this.routes.group.scale.setScalar(Math.max(0.001, 1 - this.b));
+    for (const e of this.edges) {
+      e.mesh.visible = flow;
+      for (const p of e.packets) p.visible = flow;
+    }
   }
   private zoomK() {
     return clamp01((this.cam.dist / R - 1 - 0.05) / 1.2);
@@ -726,6 +772,8 @@ class Globe implements HudHost {
     const pos = new THREE.Vector3(),
       tan = new THREE.Vector3();
     const size = THREE.MathUtils.lerp(0.12 + 0.2 * this.zoomK(), 0.55, this.b);
+    if (this.routes.group.visible) this.routes.place(this.phase, 0.22 + 0.34 * this.zoomK());
+    if (this.b <= 0.15) return;
     for (const e of this.edges) {
       const speed = THREE.MathUtils.lerp(2.2, 3.2, this.b);
       e.packets.forEach((pk, k) => {
@@ -835,6 +883,7 @@ class Globe implements HudHost {
     this.globeGroup.visible = b < 0.999;
     this.updateNodes();
     this.rebuildEdges((b === 0 || b === 1) && b !== this.lastEdgeB);
+    this.syncRoutes();
   }
 
   private update(dt: number) {
@@ -986,15 +1035,28 @@ class Globe implements HudHost {
       this.b < 0.01 &&
       ray.ray.intersectSphere(new THREE.Sphere(new THREE.Vector3(), R), sphere) !== null;
     const sphereDist = onGlobe ? sphere.distanceTo(this.camera.position) : Infinity;
-    for (const hit of ray.intersectObjects(this.pickables, true)) {
+    const list = this.b > 0.99 ? [...this.pickables, ...this.edgePick] : this.pickables;
+    for (const hit of ray.intersectObjects(list, true)) {
       let o: THREE.Object3D | null = hit.object;
       while (o && !o.userData.pick) o = o.parent;
       if (!o || hit.distance > sphereDist + 0.4) continue;
       const pick = o.userData.pick as { kind: 'node' | 'edge'; id: string };
       if (pick.kind === 'node') this.selectNode(pick.id);
-      else this.selectEdge(pick.id);
+      else this.selectEdge(pick.id, 0);
       return;
     }
+    const rh = onGlobe
+      ? this.routes.hit(
+          this.camera,
+          cx - rect.left,
+          cy - rect.top,
+          rect.width,
+          rect.height,
+          this.quality.touch ? 26 : 14,
+        )
+      : null;
+    if (rh?.kind === 'seg') return this.selectEdge(rh.edge, rh.seg);
+    if (rh?.kind === 'hub') return this.selectHub(rh.id);
     if (onGlobe) {
       const lat = Math.asin(sphere.y / R) / D2R;
       const lon = Math.atan2(sphere.x, sphere.z) / D2R;
@@ -1013,6 +1075,7 @@ class Globe implements HudHost {
   select(s: { kind: 'node' | 'edge' | 'geo'; id: string } | null) {
     this.sel = s;
     this.ring.visible = false;
+    this.routes.highlight(s?.kind === 'edge' && this.b < 0.5 ? s.id : null, this.selSeg);
     if (!s || s.kind !== 'geo') this.clearHighlight();
     if (!s) this.hud?.close();
     this.invalidate();
@@ -1038,16 +1101,46 @@ class Globe implements HudHost {
     if (this.mode === 'physical')
       this.flyTo({ lon: n.def.lon, lat: n.def.lat, dist: Math.min(this.tDist, R * 2.3) }, 0.8);
   }
-  private selectEdge(key: string) {
+  private selectEdge(key: string, segIdx: number) {
     const [from, to] = key.split('-');
     const e = EDGES.find((x) => x.from === from && x.to === to)!;
+    const route = EDGE_ROUTES[key];
+    this.selSeg = segIdx;
     this.select({ kind: 'edge', id: key });
-    this.hud.open(e.res === 'ingot' ? 'Transport link' : 'Supply route', 'good', 'Moving', [
-      ['From', this.nodeById(from).def.name],
-      ['To', this.nodeById(to).def.name],
-      ['Cargo', cap(e.res)],
-      ['Volume', e.vol + '/min'],
-    ]);
+    if (this.b > 0.5 || !route) {
+      this.hud.open(e.res === 'ingot' ? 'Transport link' : 'Supply route', 'good', 'Moving', [
+        ['From', this.nodeById(from).def.name],
+        ['To', this.nodeById(to).def.name],
+        ['Cargo', cap(e.res)],
+        ['Volume', e.vol + '/min'],
+      ]);
+      return;
+    }
+    const seg = route.segs[segIdx];
+    const name = (id: string) => hubName(id);
+    const km = (v: number) => Math.round(v / 10) * 10;
+    const rows: [string, string][] = [
+      ['Mode', MODE_NAME[seg.mode]],
+      [
+        seg.mode === 'sea' ? 'Ports' : seg.mode === 'air' ? 'Airports' : 'Between',
+        name(seg.hubs[0]) + ' → ' + name(seg.hubs[seg.hubs.length - 1]),
+      ],
+    ];
+    if (seg.via.length) rows.push(['Via', seg.via.join(', ')]);
+    rows.push(['Distance', km(seg.km).toLocaleString('en-US') + ' km']);
+    rows.push(['Route', route.modes.map((m) => MODE_NAME[m]).join(' → ')]);
+    rows.push(['Hops', String(route.hubs.length - 1)]);
+    rows.push(['Cargo', cap(e.res) + ' · ' + e.vol + '/min']);
+    const chain = route.hubs.map(name);
+    this.hud.open(MODE_NAME[seg.mode] + ' route', 'good', 'Moving', rows, chain.join(' → '));
+  }
+  private selectHub(id: string) {
+    const h = HUBS.find((x) => x.id === id)!;
+    this.selSeg = 0;
+    this.select({ kind: 'geo', id: 'hub:' + id });
+    const uses = Object.values(EDGE_ROUTES).filter((r) => r.hubs.includes(id)).length;
+    const kind = h.type === 'port' ? 'Port' : h.type === 'airport' ? 'Airport' : 'Rail hub';
+    this.hud.open(h.name, 'idle', kind, [['Routes', String(uses)]]);
   }
   private selectGeo(lon: number, lat: number) {
     const c = this.countryAt(lon, lat);
