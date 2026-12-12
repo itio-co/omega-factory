@@ -46,3 +46,7 @@ section of the same name. Load another file on top of the bundled ones with `?ya
 ## Game Scenarios
 
 A Scenario with `kind: game` (or `floorPlan: <place>/<building>/<level>`) is played on exactly one Floor Plan: `scope.places` has one Place, and `scope.building` and `scope.level` name the building level. `pack` is a YAML pack (relative URL, served from `public/packs/`) loaded before the Scenario is applied. Component fields `count` (machines in a group) and `cycleTime` can be overridden. Metric source `utilization` shows station load.
+
+## Scenario page and Scenario quests
+
+Scenario = start state + its Quests (goals); the player enters only via Scenarios. Scenario fields description (card text) and facts (short list on the card). scenarios[].quests: quests owned by the Scenario, Quest shape id, title, description, objectives, reward. Objective types: metric (metric throughput|count, optional component, op >=|<=, value, optional hold duration) and bottleneck (stations). A Scenario with no quests is free play. Scenarios without kind: game are non-game views or what-ifs.

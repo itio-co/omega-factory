@@ -442,6 +442,38 @@ export const Scenario = z
   .object({
     id,
     name: z.string().optional(),
+    /** One short line shown on the Scenario page. */
+    /** Key facts shown on the Scenario card, e.g. "Target 240/min". */
+    facts: z.array(z.string()).optional(),
+    description: z.string().optional(),
+    /** Quests of this Scenario: its goals, in the Quest shape (id, title, description, objectives, reward). */
+    quests: z
+      .array(
+        z
+          .object({
+            id,
+            title: z.string(),
+            description: z.string().optional(),
+            reward: z.number().nonnegative().default(0),
+            objectives: z.array(
+              z.union([
+                z
+                  .object({
+                    type: z.literal('metric'),
+                    metric: z.enum(['throughput', 'count']),
+                    component: id.optional(),
+                    op: z.enum(['>=', '<=']).default('>='),
+                    value: z.number(),
+                    hold: qty.optional(),
+                  })
+                  .strict(),
+                z.object({ type: z.literal('bottleneck'), stations: z.array(id).min(1) }).strict(),
+              ]),
+            ),
+          })
+          .strict(),
+      )
+      .optional(),
     scope: ScopeDef.optional(),
     /** Parameter overrides: set a field of a board component. */
     overrides: z

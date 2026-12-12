@@ -19,6 +19,12 @@
   import Factory3D from './Factory3D.svelte';
   import ModelChecks from './ModelChecks.svelte';
   import { setLive } from './scene/core';
+  import { scopeState } from './scope.svelte';
+  import { bootScenarioPage, backToScenarios } from './scope.svelte';
+  import ScenarioPage from './ScenarioPage.svelte';
+  import ScenarioQuests from './ScenarioQuests.svelte';
+  import { ACTIVE } from '../../game/model/active';
+  import { claimGoal, goalProgress, objectiveProgress } from '../../game/model/goals';
 
   let {
     session,
@@ -33,6 +39,7 @@
     onimport: () => void;
     onreset: () => void;
   } = $props();
+  let questsOpen = $state(false);
   let files = $state(false),
     checks = $state(false);
   const game = $derived(session.editorGame);
@@ -42,87 +49,132 @@
   // the shared HUD. The running game feeds the HUD numbers; everything else in the old shell stays reachable
   // from the dock. The scene only reads engine state (a projection of ground truth), it never writes to it.
   onMount(() => {
+    void bootScenarioPage();
     setLive(() => ({
       credits: session.editorGame.state.credits,
       rate: [...gameSummary(session.editorGame).totals.values()].reduce((s, v) => s + v, 0),
     }));
-    return () => setLive(null);
+    // Quest progress: count sim seconds while the active Scenario's throughput quests hold, and record completion
+    // in the quest claimed list (the same path quests use).
+    let last = performance.now();
+    const timer = setInterval(() => {
+      const now = performance.now();
+      const dt = (now - last) / 1000;
+      last = now;
+      if (scopeState.phase !== 'play') return;
+      const sc = scopeState.all.find((x) => x.id === scopeState.scenarioId);
+      if (!sc?.quests?.length) return;
+      const ctx = {
+        model: ACTIVE,
+        scenario: sc,
+        overrides: scopeState.playOverrides,
+        ignore: scopeState.ignoreOverrides,
+      };
+      const holds = sc.quests
+        .flatMap((q) => q.objectives)
+        .filter((o) => o.type === 'metric' && o.metric === 'throughput');
+      const met =
+        holds.length > 0 &&
+        holds.every(
+          (o) => o.type === 'metric' && objectiveProgress({ ...o, hold: undefined }, ctx).complete,
+        );
+      scopeState.heldFor = met ? scopeState.heldFor + dt * session.speed : 0;
+      for (const q of sc.quests) {
+        if (session.editorGame.state.quests.claimed.includes(q.id)) continue;
+        if (goalProgress(q, { ...ctx, heldFor: scopeState.heldFor }).complete)
+          session.act((g) => claimGoal(g, q.id), 'Quest completed: ' + q.title);
+      }
+    }, 1000);
+    return () => {
+      clearInterval(timer);
+      setLive(null);
+    };
   });
 </script>
 
-<Factory3D start="floor" shell>
-  <nav class="dock" aria-label="Main navigation" data-testid="dock">
-    <button aria-label="Open quest board" title="Quests" onclick={() => (session.panel = 'quests')}
-      ><Flag size={20} /><span>Quests</span></button
-    >
-    <button aria-label="Open Logic Lab" title="Logic Lab" onclick={() => (session.panel = 'lab')}
-      ><FlaskConical size={20} /><span>Discover</span></button
-    >
-    <button
-      aria-label="Open Insight Journal"
-      title="Insight Journal"
-      onclick={() => (session.panel = 'journal')}
-      ><BookOpen size={20} /><span>Journal</span>{#if game.state.journal.length}<i
-          >{game.state.journal.length}</i
-        >{/if}</button
-    >
-    <button
-      aria-label="Open field guide"
-      title="Field guide"
-      onclick={() => (session.panel = 'help')}><CircleHelp size={20} /><span>Guide</span></button
-    >
-    {#if wishes}<button aria-label="Make a Wish" title="Make a Wish" onclick={onwish}
-        ><Sparkles size={20} /><span>Wish</span></button
-      >{/if}
-    <span class="sep"></span>
-    <div class="speed" role="group" aria-label="Simulation speed">
-      {#each [1, 2, 4] as s (s)}<button
-          class:on={session.speed === s}
-          aria-label="{s}× speed"
-          aria-pressed={session.speed === s}
-          onclick={() => (session.speed = s)}>{s}×</button
-        >{/each}
-    </div>
-    <span class="sep"></span>
-    <button aria-label="Save factory" title="Save factory" onclick={() => session.save()}
-      ><Save size={20} /><span>Save</span></button
-    >
-    <div class="menu">
-      <button aria-expanded={files} aria-label="Factory menu" onclick={() => (files = !files)}
-        ><ChevronDown size={20} /><span>Factory</span></button
+{#if scopeState.phase === 'play'}
+  <Factory3D start="floor" shell>
+    <nav class="dock" aria-label="Main navigation" data-testid="dock">
+      <button
+        aria-label="Open quest board"
+        title="Quests"
+        data-testid="dock-quests"
+        aria-expanded={questsOpen}
+        onclick={() => (questsOpen = !questsOpen)}><Flag size={20} /><span>Quests</span></button
       >
-      {#if files}<div class="pop">
-          <button
-            onclick={() => {
-              session.export();
-              files = false;
-            }}><Download size={16} />Export save</button
-          ><button
-            onclick={() => {
-              onimport();
-              files = false;
-            }}><Upload size={16} />Import save</button
-          ><button
-            onclick={() => {
-              onreset();
-              files = false;
-            }}><RotateCcw size={16} />Start a new factory</button
-          >
-        </div>{/if}
+      <button aria-label="Open Logic Lab" title="Logic Lab" onclick={() => (session.panel = 'lab')}
+        ><FlaskConical size={20} /><span>Discover</span></button
+      >
+      <button
+        aria-label="Open Insight Journal"
+        title="Insight Journal"
+        onclick={() => (session.panel = 'journal')}
+        ><BookOpen size={20} /><span>Journal</span>{#if game.state.journal.length}<i
+            >{game.state.journal.length}</i
+          >{/if}</button
+      >
+      <button
+        aria-label="Open field guide"
+        title="Field guide"
+        onclick={() => (session.panel = 'help')}><CircleHelp size={20} /><span>Guide</span></button
+      >
+      {#if wishes}<button aria-label="Make a Wish" title="Make a Wish" onclick={onwish}
+          ><Sparkles size={20} /><span>Wish</span></button
+        >{/if}
+      <span class="sep"></span>
+      <div class="speed" role="group" aria-label="Simulation speed">
+        {#each [1, 2, 4] as s (s)}<button
+            class:on={session.speed === s}
+            aria-label="{s}× speed"
+            aria-pressed={session.speed === s}
+            onclick={() => (session.speed = s)}>{s}×</button
+          >{/each}
+      </div>
+      <span class="sep"></span>
+      <button aria-label="Save factory" title="Save factory" onclick={() => session.save()}
+        ><Save size={20} /><span>Save</span></button
+      >
+      <div class="menu">
+        <button aria-expanded={files} aria-label="Factory menu" onclick={() => (files = !files)}
+          ><ChevronDown size={20} /><span>Factory</span></button
+        >
+        {#if files}<div class="pop">
+            <button
+              onclick={() => {
+                session.export();
+                files = false;
+              }}><Download size={16} />Export save</button
+            ><button
+              onclick={() => {
+                onimport();
+                files = false;
+              }}><Upload size={16} />Import save</button
+            ><button
+              onclick={() => {
+                onreset();
+                files = false;
+              }}><RotateCcw size={16} />Start a new factory</button
+            >
+          </div>{/if}
+      </div>
+    </nav>
+    <div class="checks">
+      <button
+        class:warn={issues > 0}
+        aria-expanded={checks}
+        aria-label="Model checks"
+        onclick={() => (checks = !checks)}
+        >{#if issues}<TriangleAlert size={16} />{issues} to check{:else}<ShieldCheck
+            size={16}
+          />Rules hold{/if}</button
+      >
+      {#if checks}<ModelChecks {game} />{/if}
     </div>
-  </nav>
-  <div class="checks">
-    <button
-      class:warn={issues > 0}
-      aria-expanded={checks}
-      aria-label="Model checks"
-      onclick={() => (checks = !checks)}
-      >{#if issues}<TriangleAlert size={16} />{issues} to check{:else}<ShieldCheck size={16} />Rules
-        hold{/if}</button
-    >
-    {#if checks}<ModelChecks {game} />{/if}
-  </div>
-</Factory3D>
+    {#if questsOpen}<ScenarioQuests {session} onclose={() => (questsOpen = false)} />{/if}
+  </Factory3D>
+{:else}
+  <ScenarioPage {session} />
+{/if}
 
 <style>
   .dock {

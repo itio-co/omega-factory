@@ -111,7 +111,18 @@ The player designs circuit boards and connects components into electrical device
 
 - Game-level: rates, power budgets, ratios and tolerance statistics. Not SPICE or CAD. Transient behaviour, signal integrity and mechanical stress are out of scope. **KiCad / CAD export** comes later as a one-way export of the netlist and BOM.
 
-### Open questions
+### Scenario page: the single entry; Quests are a Scenario's goals
+
+Decision (t151u): **Scenario = start state + its Quests (goals); the player enters only via Scenarios.** For a simulator game the player begins by choosing a Scenario, and a quest is a goal inside that Scenario, so there is no separate quest entry.
+
+- **Scenario page.** Full-screen start page before the game. It lists Scenario cards (name, description, Floor Plan, its quests as a list with completion marks) and a **Free play** card, which is a Scenario with no quests. Start enters the Scenario's one Floor Plan. The last choice is remembered in local storage, but a reload always returns to the Scenario page unless the URL has a scenario id parameter.
+- **Quests.** A Scenario owns its quests in YAML under scenarios[].quests, each with the Quest shape (id, title, description, objectives, reward). Completion is recorded in the same claimed list the quest board uses. Two generic line conditions are added: metric (throughput per minute or station count, at least or at most a value, optionally held for a duration) and bottleneck (the line's bottleneck is one of the named stations).
+- **Quests dock button.** Shows only the active Scenario's quests and their progress. It is not an entry point.
+- **In-game chip.** Shows the active Scenario name; choosing it (after a confirm) returns to the Scenario page. The Flame toggle sits in the toolbar.
+- **Views and what-ifs.** Saved views and what-ifs (Scenarios that are not game Scenarios) are non-game tools. They are listed only in a separate "Views and what-ifs (not a game)" section on the Scenario page and in the in-game Views menu. Place filter, Save as... and the Outer line moved from the removed floating scope bar to the Scenario page.
+- **Content.** Descriptions and facts on the cards are YAML (description, facts).
+
+## Open questions
 
 - Port type catalogue as a pack section (extensible) vs a closed enum.
 - How designs version when items already in stock were built from an older revision.

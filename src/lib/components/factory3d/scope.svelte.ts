@@ -1,5 +1,6 @@
+import { registerGoalIds } from '../../game/persistence';
 import { ACTIVE, setActive } from '../../game/model/active';
-import { DEFAULT_SOURCES } from '../../game/model/default';
+import { DEFAULT_MODEL, DEFAULT_SOURCES } from '../../game/model/default';
 import { load as loadModel } from '../../game/model/load';
 import {
   EMPTY_SCOPE,
@@ -21,6 +22,18 @@ type FlowRoot = keyof typeof shared.flow;
 class ScopeState {
   scope = $state<Scope>({ ...EMPTY_SCOPE });
   scenarioId = $state('');
+  /** 'pick' = the Scenario page shown first; 'play' = the game (Floor Plan and other views). */
+  phase = $state<'pick' | 'play'>('pick');
+  /** The active Quest (the entry the player chose). */
+  questId = $state('');
+  /** Player changes made while playing, e.g. adding a cable assembler back. */
+  playOverrides = $state<NonNullable<ScenarioT['overrides']>>([]);
+  /** The player undid the active Scenario's overrides while playing. */
+  ignoreOverrides = $state(false);
+  /** Sim seconds the line has met its throughput goal. */
+  heldFor = $state(0);
+  /** The last started Scenario id (kept in local storage and only preselected on the Scenario page). */
+  last = $state('');
   flame = $state(false);
   metric = $state(ACTIVE.metrics.find((m) => m.default)?.id ?? ACTIVE.metrics[0]?.id ?? '');
   mine = $state<ScenarioT[]>(load());
@@ -126,4 +139,35 @@ function load(): ScenarioT[] {
     return [];
   }
 }
+const LAST = 'omega.scenario.last';
+/** Start a Quest from the Quests page: load its setup Scenario ('' = free play) and enter the game. */
+export async function startScenario(id: string, questId = '') {
+  await scopeState.select(id);
+  scopeState.questId = questId;
+  scopeState.last = questId || id;
+  try {
+    localStorage.setItem(LAST, id);
+  } catch {
+    /* storage unavailable */
+  }
+  scopeState.phase = 'play';
+}
+/** Leave the game and go back to the Scenario page. */
+export function backToScenarios() {
+  scopeState.phase = 'pick';
+}
+/** On load: always the Scenario page, unless ?scenario=<id> names one to start directly. */
+export async function bootScenarioPage() {
+  try {
+    scopeState.last = localStorage.getItem(LAST) ?? '';
+  } catch {
+    /* ignore */
+  }
+  const q = new URLSearchParams(location.search).get('scenario');
+  if (q !== null && (q === '' || scopeState.all.some((x) => x.id === q))) await startScenario(q);
+  else scopeState.phase = 'pick';
+}
 export const scopeState = new ScopeState();
+
+// Goal ids of every bundled Scenario, so a claimed goal survives save/load.
+registerGoalIds(DEFAULT_MODEL.scenarios.flatMap((x) => (x.quests ?? []).map((g) => g.id)));

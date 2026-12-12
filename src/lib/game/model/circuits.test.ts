@@ -65,24 +65,19 @@ describe('electronic circuits pack', () => {
     expect(
       bad(
         pack.replace(
-          'scope: { places: [ f1 ], building: circuits, level: 1 }, view: floor',
-          'scope: { places: [ f1, f2 ], building: circuits, level: 1 }, view: floor',
+          'scope: { places: [ f1 ], building: circuits',
+          'scope: { places: [ f1, f2 ], building: circuits',
         ),
       ),
     ).toMatch(/exactly one Place/);
+    expect(bad(pack.replace('floorPlan: f1/circuits/1\n', 'floorPlan: f1/other/2\n'))).toMatch(
+      /does not match the scope/,
+    );
     expect(
       bad(
         pack.replace(
-          'floorPlan: f1/circuits/1, pack: packs/electronic-circuits.yaml, scope: { places: [ f1 ], building: circuits, level: 1 }, view: floor',
-          'floorPlan: f1/other/2, pack: packs/electronic-circuits.yaml, scope: { places: [ f1 ], building: circuits, level: 1 }, view: floor',
-        ),
-      ),
-    ).toMatch(/does not match the scope/);
-    expect(
-      bad(
-        pack.replace(
-          'scope: { places: [ f1 ], building: circuits, level: 1 }, view: floor',
-          'scope: { places: [ f1 ], building: circuits }, view: floor',
+          'scope: { places: [ f1 ], building: circuits, level: 1 }',
+          'scope: { places: [ f1 ], building: circuits }',
         ),
       ),
     ).toMatch(/needs a level/);

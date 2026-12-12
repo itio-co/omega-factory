@@ -1,121 +1,119 @@
 <script lang="ts">
+  import { scopeState as s, backToScenarios } from './scope.svelte';
   import { ACTIVE } from '../../game/model/active';
-  import { scopeBalance, scopeView } from '../../game/model/scope';
-  import { scopeState as s } from './scope.svelte';
 
-  // The compact scope bar: the Scenario picker (saved scopes), the Place filter, Save and the Flame view toggle.
-  // The Outer line shows the aggregate rates of everything outside the scope.
-  const places = ACTIVE.world.sites;
-  const place = $derived(s.scope.places?.[0] ?? '');
-  const view = $derived(scopeView(ACTIVE, s.scope));
-  const rate = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
-  const outer = $derived({
-    i: rate(view.inbound),
-    o: rate(view.outbound),
-    n: ACTIVE.C.objects.size - view.inside.size,
-  });
-  const bal = $derived(scopeBalance(view));
-  let naming = $state(false),
-    name = $state('');
+  // In the game: only a small chip with the active Scenario name, top-left under the model checks.
+  // Tapping it asks, then returns to the Scenario page. The Flame toggle sits next to it.
+  const active = $derived(s.all.find((x) => x.id === s.scenarioId));
+  const views = $derived(s.all.filter((x) => x.kind !== 'game'));
+  let menu = $state(false);
+  function leave() {
+    if (confirm('Back to the Scenario page?')) backToScenarios();
+  }
 </script>
 
-<div class="scopebar" role="group" aria-label="Scope" data-testid="scopebar">
-  <label
-    >Scenario
-    <select
-      aria-label="Scenario"
-      value={s.scenarioId}
-      onchange={(e) => s.select(e.currentTarget.value)}
-    >
-      <option value="">All (no scope)</option>
-      {#each s.all as sc (sc.id)}<option value={sc.id}>{sc.name ?? sc.id}</option>{/each}
-    </select></label
-  >
-  <label
-    >Place
-    <select
-      aria-label="Place"
-      value={place}
-      onchange={(e) => {
-        const v = e.currentTarget.value;
-        s.scenarioId = '';
-        s.set({ ...s.scope, places: v ? [v] : undefined });
-      }}
-    >
-      <option value="">All places</option>
-      {#each places as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
-    </select></label
-  >
-  {#if naming}
-    <input aria-label="Scenario name" placeholder="Name" bind:value={name} />
-    <button
-      disabled={!name.trim()}
-      onclick={() => {
-        s.save(name.trim());
-        naming = false;
-        name = '';
-      }}>Save</button
-    >
-  {:else}<button onclick={() => (naming = true)} title="Save this scope as a Scenario"
-      >Save as…</button
-    >{/if}
+<div class="chips" data-testid="scenario-chip-row">
   <button
+    class="chip"
+    data-testid="scenario-chip"
+    onclick={leave}
+    title="Back to the Scenario page"
+  >
+    <span class="lbl">Scenario</span><b>{active?.name ?? 'Free play'}</b>
+  </button>
+  <button
+    class="chip flame"
     class:on={s.flame}
     aria-pressed={s.flame}
     data-testid="flame-toggle"
     onclick={() => (s.flame = !s.flame)}>Flame</button
   >
-  {#if view.inside.size < ACTIVE.C.objects.size}<span
-      class="outer"
-      data-testid="outer"
-      title="Everything outside the scope is one Outer node"
-      >Outer: {outer.n} things · in {outer.i.toFixed(2)}/s · out {outer.o.toFixed(2)}/s{bal.sum ===
-      bal.total
-        ? ''
-        : ' !'}</span
-    >{/if}
+  <button class="chip" data-testid="views-menu" aria-expanded={menu} onclick={() => (menu = !menu)}
+    >Views</button
+  >
+  {#if menu}
+    <div class="menu" data-testid="views-list">
+      {#each views as v (v.id)}
+        <button
+          class:on={s.scenarioId === v.id}
+          onclick={() => {
+            void s.select(v.id);
+            menu = false;
+          }}>{v.name ?? v.id}</button
+        >
+      {/each}
+    </div>
+  {/if}
 </div>
 
 <style>
-  .scopebar {
+  .chips {
     position: fixed;
-    left: 12px;
-    bottom: calc(12px + env(safe-area-inset-bottom));
+    left: 10px;
+    top: calc(100px + env(safe-area-inset-top));
+    z-index: 31;
     display: flex;
-    flex-wrap: wrap;
+    gap: 6px;
+    max-width: calc(100vw - 96px);
+  }
+  .chip {
+    display: flex;
     align-items: center;
     gap: 6px;
-    z-index: 30;
-    font-size: 12px;
-    max-width: min(320px, 30vw);
-  }
-  label {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
-  select,
-  input,
-  button {
-    height: 28px;
+    min-width: 0;
+    height: 30px;
+    padding: 0 12px;
     border: 0;
     border-radius: 999px;
-    padding: 0 10px;
-    background: rgba(255, 255, 255, 0.55);
-    color: inherit;
+    background: var(--glass, rgba(255, 255, 255, 0.8));
+    backdrop-filter: blur(8px);
+    color: var(--ink, #1d2330);
     font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    box-shadow: 0 4px 14px rgba(60, 70, 50, 0.12);
   }
-  button.on {
+  .chip .lbl {
+    opacity: 0.65;
+  }
+  .chip b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .chip.on {
     background: #fff;
     font-weight: 600;
   }
-  .outer {
-    opacity: 0.8;
-  }
-  @media (max-width: 700px) {
-    .scopebar {
-      max-width: 94vw;
-      bottom: calc(64px + env(safe-area-inset-bottom));
+  @media (max-width: 759px) {
+    .chips {
+      top: calc(140px + env(safe-area-inset-top));
+      max-width: calc(100vw - 20px);
     }
+  }
+  .menu {
+    position: absolute;
+    top: 34px;
+    left: 0;
+    display: grid;
+    gap: 4px;
+    min-width: 180px;
+    padding: 6px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.95);
+    box-shadow: 0 8px 24px rgba(40, 50, 40, 0.2);
+  }
+  .menu button {
+    border: 0;
+    background: transparent;
+    text-align: left;
+    font: inherit;
+    font-size: 12px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .chips {
+    position: fixed;
   }
 </style>

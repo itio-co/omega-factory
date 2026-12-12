@@ -161,11 +161,29 @@ factory:
   chain: [ in, iron-drill, sm, circuit, chest, out ]
 
 scenarios:
-  - { id: first-light, name: First Light only, scope: { places: [ f1 ] }, view: flame, metric: leadTime }
-  - { id: matter-only, name: Matter flows, scope: { kinds: [ matter ] } }
-  - { id: circuits-balanced, name: "Circuits: balanced (3:2)", kind: game, floorPlan: f1/circuits/1, pack: packs/electronic-circuits.yaml, scope: { places: [ f1 ], building: circuits, level: 1 }, view: floor, metric: utilization }
+  - { id: first-light, name: First Light only, description: "Saved view: only the First Light place, Flame on lead time.", scope: { places: [ f1 ] }, view: flame, metric: leadTime }
+  - { id: matter-only, name: Matter flows, description: "Saved view: only Matter flows.", scope: { kinds: [ matter ] } }
+  - id: circuits-balanced
+    facts: [ "Floor plan f1/circuits/1", "Target 240/min", "3 cable : 2 circuit assemblers" ]
+    name: "Circuits: balanced (3:2)"
+    description: "Game: electronic circuits line, 3 cable : 2 circuit assemblers, 240 circuits/min."
+    kind: game
+    floorPlan: f1/circuits/1
+    pack: packs/electronic-circuits.yaml
+    scope: { places: [ f1 ], building: circuits, level: 1 }
+    view: floor
+    metric: utilization
+    quests:
+      - id: circuits-balanced-hold
+        title: Hold 240 circuits a minute
+        description: "Keep the balanced line at 240 circuits per minute for 2 sim-minutes."
+        reward: 100
+        objectives:
+          - { type: metric, metric: throughput, op: ">=", value: 240, hold: 2 min }
   - id: circuits-cable-starved
+    facts: [ "Floor plan f1/circuits/1", "Target 160/min", "2 cable assemblers" ]
     name: "Circuits: cable starved (2 cable assemblers)"
+    description: "Game what-if: only 2 cable assemblers, so cable is the bottleneck (160/min)."
     kind: game
     floorPlan: f1/circuits/1
     pack: packs/electronic-circuits.yaml
@@ -174,8 +192,18 @@ scenarios:
       - { component: cable, field: count, value: 2 }
     view: floor
     metric: utilization
+    quests:
+      - id: circuits-starved-restore
+        title: Restore 240 circuits a minute
+        description: "Cable is short. Bring the cable assemblers back to 3 and reach 240 circuits per minute."
+        reward: 150
+        objectives:
+          - { type: metric, metric: count, component: cable, op: ">=", value: 3 }
+          - { type: metric, metric: throughput, op: ">=", value: 240 }
   - id: circuits-upgrade
+    facts: [ "Floor plan f1/circuits/1", "Target 240/min", "Assemblers x1.5" ]
     name: "Circuits: faster assemblers (x1.5)"
+    description: "Game what-if: assemblers 1.5x faster; the furnaces become the limit."
     kind: game
     floorPlan: f1/circuits/1
     pack: packs/electronic-circuits.yaml
@@ -185,6 +213,13 @@ scenarios:
       - { component: circuit, field: cycleTime, value: 0.333 s }
     view: floor
     metric: utilization
+    quests:
+      - id: circuits-upgrade-bottleneck
+        title: Find the new bottleneck
+        description: "With faster assemblers, find which stations now limit the line."
+        reward: 150
+        objectives:
+          - { type: bottleneck, stations: [ sm, copper-furnace ] }
 bom:
   - { product: frame, parts: [ { item: plate, qty: 2 }, { item: rivet, qty: 4 } ] }
   - { product: plate, parts: [ { item: ingot, qty: 1, scrap: 0.05 } ] }
@@ -195,3 +230,4 @@ bom:
   - { product: copper-plate, makes: 1, parts: [ { item: copper-ore, qty: 1 } ], madeAt: copper-furnace }
   - { product: cable, makes: 2, parts: [ { item: copper-plate, qty: 1 } ], madeAt: cable }
   - { product: circuit, makes: 1, parts: [ { item: iron-plate, qty: 1 }, { item: cable, qty: 3 } ], madeAt: circuit }
+

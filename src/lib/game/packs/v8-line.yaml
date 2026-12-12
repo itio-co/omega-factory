@@ -298,9 +298,10 @@ factory:
     - { id: forklift-1, kind: forklift, points: [ [ -15, -4 ], [ 15, -4 ], [ 15, 4 ], [ -15, 4 ] ], width: 2.5, oneWay: true, capacity: 0.05, speed: 2.5, uid: V8_forklift_1 }
     - { id: walk-1, kind: pedestrian, points: [ [ -15, 5 ], [ 15, 5 ] ], width: 1.2, oneWay: false, speed: 1.3 }
 scenarios:
-  - { id: v8-flame, name: V8 line lead time, scope: { places: [ f1 ] }, view: flame, metric: leadTime }
+  - { id: v8-flame, name: V8 line lead time, description: "Saved view: the V8 line on Flame, lead time.", scope: { places: [ f1 ] }, view: flame, metric: leadTime }
   - id: v8-fast-frontdrive
     name: Front drive in 12 s
+    description: "What-if: Front drive takes 12 s."
     scope: { places: [ f1 ] }
     overrides:
       - { component: frontdrive, field: leadTime, value: 12 s }

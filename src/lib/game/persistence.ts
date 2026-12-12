@@ -13,6 +13,12 @@ import type { Game } from './types';
 import { checkRule, DISCOVERIES } from './logic';
 import { DISCOVERY_IDS, BUILDING_KINDS, RESOURCE_IDS, type Discovery } from './types';
 import { buildingUnlockReason, getQuest, questClaimed, QUESTS } from './quests';
+
+/** Scenario goal ids (goals reuse the quest claimed list). Registered by the app so the engine stays free of model imports. */
+const GOAL_IDS = new Set<string>();
+export function registerGoalIds(ids: string[]) {
+  for (const id of ids) GOAL_IDS.add(id);
+}
 import { FLOW_WINDOW_STEPS } from './flow';
 import { factoryCooldownTicks, migrateExternalRoutes, normalizeFactorySlots } from './factory';
 
@@ -189,6 +195,7 @@ export function deserialize(text: string): Game {
     fail();
   const seen = new Set<string>();
   for (const id of claimed) {
+    if (GOAL_IDS.has(id)) continue;
     const quest = QUESTS.find((entry) => entry.id === id);
     if (!quest || quest.legacyIndex !== undefined) fail();
     if (
