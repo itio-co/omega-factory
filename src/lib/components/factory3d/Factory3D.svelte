@@ -3,6 +3,9 @@
   import './scene/factory3d.css';
   import TimeBar from './TimeBar.svelte';
   import FlowChips from './FlowChips.svelte';
+  import ScopeBar from './ScopeBar.svelte';
+  import FlameView from './FlameView.svelte';
+  import { scopeState } from './scope.svelte';
   import { parseNav, type Nav, type ViewMode } from './nav';
   import PlaceView from './PlaceView.svelte';
   import { view } from './view.svelte';
@@ -99,6 +102,7 @@
           go('./index.html?from=place&site=' + placeSite + '&building=' + b + '&level=' + l)}
         onworld={() => go('./world.html?focus=site:' + placeSite + '&level=6')}
       />{/if}
-    <FlowChips /><TimeBar />{@render children?.()}
+    <FlowChips /><ScopeBar />{#if scopeState.flame}<FlameView />{/if}<TimeBar
+    />{@render children?.()}
   </div>
 </div>

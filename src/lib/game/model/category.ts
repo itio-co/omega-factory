@@ -18,6 +18,7 @@ export type Obj = {
   /** Space path, root first, ending with this object's own tree id. */
   path: string[];
   type?: string;
+  tags?: string[];
   stage?: 'raw' | 'wip' | 'finished' | 'energy' | 'info' | 'transport';
   mode?: string;
 };

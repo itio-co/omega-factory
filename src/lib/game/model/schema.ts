@@ -331,6 +331,9 @@ export const Component = z
     ratios: z.record(z.string(), z.number().min(0).max(1)).optional(),
     /** Energy loss factor (0..1) for energy nodes. */
     loss: z.number().min(0).max(1).optional(),
+    tags: z.array(z.string()).optional(),
+    /** Cost per cycle in credits (Flame Profiling, metric source cost). */
+    cost: z.number().nonnegative().optional(),
     /** Element tasks of a station for the Yamazumi chart (stacked against takt time); analysis only. */
     tasks: z
       .array(
@@ -403,9 +406,66 @@ export const PlaceKind = z
     inside: z.enum(['board', 'none']).default('none'),
   })
   .strict();
+/** The filters of a Scope, shared by every view: outside it, things collapse into one Outer node. */
+export const ScopeDef = z
+  .object({
+    /** Place (site) ids; empty or missing = every place. */
+    places: z.array(id).optional(),
+    /** System id whose boundary subtree is in scope. */
+    system: id.optional(),
+    /** Cargo ids. */
+    products: z.array(id).optional(),
+    /** Flow roots: matter, energy, information. */
+    kinds: z.array(z.enum(ROOT_KINDS)).optional(),
+    tags: z.array(z.string()).optional(),
+    /** Time window in seconds of game time. */
+    window: z
+      .object({ from: z.number().min(0), to: z.number().positive() })
+      .strict()
+      .optional(),
+  })
+  .strict();
+/**
+ * A Scenario is a named YAML object: a scope (the filters), optional parameter overrides, and an optional view and
+ * metric. With no overrides it is a saved view; with overrides it is a what-if you can compare. Packs ship them and
+ * players save their own.
+ */
+export const Scenario = z
+  .object({
+    id,
+    name: z.string().optional(),
+    scope: ScopeDef.optional(),
+    /** Parameter overrides: set a field of a board component. */
+    overrides: z
+      .array(
+        z
+          .object({
+            component: id,
+            field: z.enum(['cost', 'demand', 'rate', 'leadTime', 'tags']),
+            value: z.union([z.string(), z.number(), z.array(z.string())]),
+          })
+          .strict(),
+      )
+      .optional(),
+    view: z.enum(['world', 'place', 'floor', 'flame']).optional(),
+    /** A metric id (Flame Profiling). */
+    metric: id.optional(),
+  })
+  .strict();
+/** A Flame Profiling metric: its name, unit and which generic source it sums (time, energy, cost or wip). */
+export const Metric = z
+  .object({
+    id,
+    name: z.string(),
+    unit: z.string(),
+    source: z.enum(['time', 'energy', 'cost', 'wip']),
+    default: z.boolean().optional(),
+  })
+  .strict();
 export const Site = z
   .object({
     id,
+    tags: z.array(z.string()).optional(),
     /** A place kind id from world.placeKinds. */
     type: id,
     name: z.string(),
@@ -574,6 +634,8 @@ export const Doc = z
     factory: Factory.optional(),
     world: World.optional(),
     infoSystems: z.array(InfoSystem).optional(),
+    scenarios: z.array(Scenario).optional(),
+    metrics: z.array(Metric).optional(),
     void: z.array(VoidEndpoint).optional(),
     /** Product BOMs (multi-level explosion, where-used): built in slice 4; the schema accepts them now. */
     bom: z

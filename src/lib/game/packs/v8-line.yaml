@@ -2,6 +2,7 @@
 # in a post by @konstantinsaifo. Game-level only: the engine stays statistical; the `interop` fields exist so the line
 # can be exported later (OpenUSD / Isaac Sim, glTF, URDF, AAS). Asset URIs are PLACEHOLDERS, not verified paths.
 # It replaces the `factory` section, so load it instead of factory.yaml: [parts, core, v8-line, world].
+# It also ships Scenarios (this replaces the scenarios section of views.yaml when loaded after it).
 # The line carries `frame` (the engine block) end to end until station-specific cargo can be merged by id.
 omega: 1
 factory:
@@ -296,3 +297,12 @@ factory:
     - { id: belt-main, kind: conveyor, points: [ [ -15, 0 ], [ 16, 0 ] ], width: 0.8, oneWay: true, capacity: 0.5, speed: 0.4, uid: V8_belt_main }
     - { id: forklift-1, kind: forklift, points: [ [ -15, -4 ], [ 15, -4 ], [ 15, 4 ], [ -15, 4 ] ], width: 2.5, oneWay: true, capacity: 0.05, speed: 2.5, uid: V8_forklift_1 }
     - { id: walk-1, kind: pedestrian, points: [ [ -15, 5 ], [ 15, 5 ] ], width: 1.2, oneWay: false, speed: 1.3 }
+scenarios:
+  - { id: v8-flame, name: V8 line lead time, scope: { places: [ f1 ] }, view: flame, metric: leadTime }
+  - id: v8-fast-frontdrive
+    name: Front drive in 12 s
+    scope: { places: [ f1 ] }
+    overrides:
+      - { component: frontdrive, field: leadTime, value: 12 s }
+    view: flame
+    metric: leadTime

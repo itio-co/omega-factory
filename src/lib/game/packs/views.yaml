@@ -1,0 +1,12 @@
+# Views content: Flame Profiling metrics and Scenarios. The code only has the generic aggregation (sum of time,
+# energy, cost or WIP over the System hierarchy); names, units and the default metric live here.
+# A Scenario = a scope (filters) + optional overrides + optional view and metric. No overrides = a saved view.
+omega: 1
+metrics:
+  - { id: leadTime, name: Lead time, unit: s, source: time, default: true }
+  - { id: cost, name: Cost, unit: credits, source: cost }
+  - { id: energy, name: Energy, unit: MJ, source: energy }
+  - { id: wip, name: WIP, unit: units, source: wip }
+scenarios:
+  - { id: first-light, name: First Light only, scope: { places: [ f1 ] }, view: flame, metric: leadTime }
+  - { id: matter-only, name: Matter flows, scope: { kinds: [ matter ] } }

@@ -60,6 +60,8 @@ export type Model = {
   infoSystems: InfoSystemT[];
   void: NonNullable<DocT['void']>;
   bom: NonNullable<DocT['bom']>;
+  scenarios: NonNullable<DocT['scenarios']>;
+  metrics: NonNullable<DocT['metrics']>;
   layout: Layout;
   C: Cat;
 };
@@ -74,6 +76,8 @@ const SECTIONS = [
   'infoSystems',
   'void',
   'bom',
+  'scenarios',
+  'metrics',
 ] as const;
 type Sec = (typeof SECTIONS)[number];
 
@@ -125,6 +129,7 @@ export function buildCategory(m: Omit<Model, 'C' | 'layout'>): Cat {
       kind: 'site',
       name: s.name,
       path: sitePath(s),
+      tags: s.tags,
       type: s.type,
       stage: s.type === 'supplier' ? 'raw' : s.type === 'market' ? 'finished' : 'wip',
     });
@@ -137,6 +142,7 @@ export function buildCategory(m: Omit<Model, 'C' | 'layout'>): Cat {
       kind: 'component',
       name: c.name,
       path: [...base, 'fac:' + f.site, ...(c.section ? ['sec:' + c.section] : []), 'cmp:' + c.id],
+      tags: c.tags,
       type: c.type,
       stage: c.type === 'utility' ? 'energy' : stageOfKind(kindOf(c.output ?? c.input ?? '')),
     });
@@ -425,6 +431,35 @@ function rules(m: Omit<Model, 'C' | 'layout'>, layout: Layout, C: Cat): Issue[] 
     });
     if (cur !== b)
       e('route ' + r.id + ' ends at ' + cur + ', not ' + b, ['world', 'routes', i, 'legs']);
+  });
+  // Scenarios (saved scopes, with optional what-if overrides).
+  const scIds = new Set<string>();
+  const metricIds = new Set(m.metrics.map((x) => x.id));
+  m.scenarios.forEach((sc, i) => {
+    const P = ['scenarios', i];
+    if (scIds.has(sc.id)) e('duplicate scenario ' + sc.id, [...P, 'id']);
+    scIds.add(sc.id);
+    for (const p of sc.scope?.places ?? [])
+      if (!siteIds.has(p))
+        e(sc.id + ': scope place ' + p + ' is not a site', [...P, 'scope', 'places']);
+    for (const p of sc.scope?.products ?? [])
+      if (!hasCargo(p))
+        e(sc.id + ': scope product ' + p + ' is not a cargo', [...P, 'scope', 'products']);
+    if (sc.scope?.system && !m.systems.some((x) => x.id === sc.scope!.system))
+      e(sc.id + ': scope system ' + sc.scope.system + ' is unknown', [...P, 'scope', 'system']);
+    if (sc.metric && !metricIds.has(sc.metric))
+      e(sc.id + ': unknown metric ' + sc.metric, [...P, 'metric']);
+    (sc.overrides ?? []).forEach((o, j) => {
+      if (!compIds.has(o.component))
+        e(sc.id + ': override of unknown component ' + o.component, [...P, 'overrides', j]);
+      if (o.field === 'leadTime' && (typeof o.value !== 'string' || timeOf(o.value) === null))
+        e(sc.id + ': leadTime override must be a time, e.g. "12 s"', [
+          ...P,
+          'overrides',
+          j,
+          'value',
+        ]);
+    });
   });
   // Systems.
   const spaceIds = new Set<string>();
@@ -1020,6 +1055,8 @@ export function load(sources: Source[]): { model: Model | null; issues: Issue[] 
     infoSystems: merged.infoSystems ?? [],
     void: merged.void ?? [],
     bom: merged.bom ?? [],
+    scenarios: merged.scenarios ?? [],
+    metrics: merged.metrics ?? [],
     factory: merged.factory!,
     world: merged.world!,
   };
