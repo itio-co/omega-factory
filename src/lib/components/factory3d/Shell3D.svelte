@@ -23,6 +23,7 @@
   import { bootScenarioPage, backToScenarios } from './scope.svelte';
   import ScenarioPage from './ScenarioPage.svelte';
   import ScenarioQuests from './ScenarioQuests.svelte';
+  import BuildPanel from './BuildPanel.svelte';
   import { ACTIVE } from '../../game/model/active';
   import { claimGoal, goalProgress, objectiveProgress } from '../../game/model/goals';
 
@@ -39,7 +40,6 @@
     onimport: () => void;
     onreset: () => void;
   } = $props();
-  let questsOpen = $state(false);
   let files = $state(false),
     checks = $state(false);
   const game = $derived(session.editorGame);
@@ -94,83 +94,96 @@
 
 {#if scopeState.phase === 'play'}
   <Factory3D start="floor" shell>
-    <nav class="dock" aria-label="Main navigation" data-testid="dock">
-      <button
-        aria-label="Open quest board"
-        title="Quests"
-        data-testid="dock-quests"
-        aria-expanded={questsOpen}
-        onclick={() => (questsOpen = !questsOpen)}><Flag size={20} /><span>Quests</span></button
-      >
-      <button aria-label="Open Logic Lab" title="Logic Lab" onclick={() => (session.panel = 'lab')}
-        ><FlaskConical size={20} /><span>Discover</span></button
-      >
-      <button
-        aria-label="Open Insight Journal"
-        title="Insight Journal"
-        onclick={() => (session.panel = 'journal')}
-        ><BookOpen size={20} /><span>Journal</span>{#if game.state.journal.length}<i
-            >{game.state.journal.length}</i
-          >{/if}</button
-      >
-      <button
-        aria-label="Open field guide"
-        title="Field guide"
-        onclick={() => (session.panel = 'help')}><CircleHelp size={20} /><span>Guide</span></button
-      >
-      {#if wishes}<button aria-label="Make a Wish" title="Make a Wish" onclick={onwish}
-          ><Sparkles size={20} /><span>Wish</span></button
-        >{/if}
-      <span class="sep"></span>
-      <div class="speed" role="group" aria-label="Simulation speed">
-        {#each [1, 2, 4] as s (s)}<button
-            class:on={session.speed === s}
-            aria-label="{s}× speed"
-            aria-pressed={session.speed === s}
-            onclick={() => (session.speed = s)}>{s}×</button
-          >{/each}
-      </div>
-      <span class="sep"></span>
-      <button aria-label="Save factory" title="Save factory" onclick={() => session.save()}
-        ><Save size={20} /><span>Save</span></button
-      >
-      <div class="menu">
-        <button aria-expanded={files} aria-label="Factory menu" onclick={() => (files = !files)}
-          ><ChevronDown size={20} /><span>Factory</span></button
+    {#snippet bottom()}
+      <nav class="dock" aria-label="Main navigation" data-testid="dock">
+        <button
+          aria-label="Open quest board"
+          title="Quests"
+          data-testid="dock-quests"
+          aria-expanded={scopeState.panel === 'quests'}
+          onclick={() => (scopeState.panel = scopeState.panel === 'quests' ? '' : 'quests')}
+          ><Flag size={20} /><span>Quests</span></button
         >
-        {#if files}<div class="pop">
-            <button
-              onclick={() => {
-                session.export();
-                files = false;
-              }}><Download size={16} />Export save</button
-            ><button
-              onclick={() => {
-                onimport();
-                files = false;
-              }}><Upload size={16} />Import save</button
-            ><button
-              onclick={() => {
-                onreset();
-                files = false;
-              }}><RotateCcw size={16} />Start a new factory</button
-            >
-          </div>{/if}
+        <button
+          aria-label="Open Logic Lab"
+          title="Logic Lab"
+          onclick={() => (session.panel = 'lab')}
+          ><FlaskConical size={20} /><span>Discover</span></button
+        >
+        <button
+          aria-label="Open Insight Journal"
+          title="Insight Journal"
+          onclick={() => (session.panel = 'journal')}
+          ><BookOpen size={20} /><span>Journal</span>{#if game.state.journal.length}<i
+              >{game.state.journal.length}</i
+            >{/if}</button
+        >
+        <button
+          aria-label="Open field guide"
+          title="Field guide"
+          onclick={() => (session.panel = 'help')}
+          ><CircleHelp size={20} /><span>Guide</span></button
+        >
+        {#if wishes}<button aria-label="Make a Wish" title="Make a Wish" onclick={onwish}
+            ><Sparkles size={20} /><span>Wish</span></button
+          >{/if}
+        <span class="sep"></span>
+        <div class="speed" role="group" aria-label="Simulation speed">
+          {#each [1, 2, 4] as s (s)}<button
+              class:on={session.speed === s}
+              aria-label="{s}× speed"
+              aria-pressed={session.speed === s}
+              onclick={() => (session.speed = s)}>{s}×</button
+            >{/each}
+        </div>
+        <span class="sep"></span>
+        <button aria-label="Save factory" title="Save factory" onclick={() => session.save()}
+          ><Save size={20} /><span>Save</span></button
+        >
+        <div class="menu">
+          <button aria-expanded={files} aria-label="Factory menu" onclick={() => (files = !files)}
+            ><ChevronDown size={20} /><span>Factory</span></button
+          >
+          {#if files}<div class="pop">
+              <button
+                onclick={() => {
+                  session.export();
+                  files = false;
+                }}><Download size={16} />Export save</button
+              ><button
+                onclick={() => {
+                  onimport();
+                  files = false;
+                }}><Upload size={16} />Import save</button
+              ><button
+                onclick={() => {
+                  onreset();
+                  files = false;
+                }}><RotateCcw size={16} />Start a new factory</button
+              >
+            </div>{/if}
+        </div>
+      </nav>
+    {/snippet}
+    {#snippet top()}
+      <div class="checks">
+        <button
+          class:warn={issues > 0}
+          aria-expanded={checks}
+          aria-label="Model checks"
+          onclick={() => (checks = !checks)}
+          >{#if issues}<TriangleAlert size={16} />{issues} to check{:else}<ShieldCheck
+              size={16}
+            />Rules hold{/if}</button
+        >
+        {#if checks}<ModelChecks {game} />{/if}
       </div>
-    </nav>
-    <div class="checks">
-      <button
-        class:warn={issues > 0}
-        aria-expanded={checks}
-        aria-label="Model checks"
-        onclick={() => (checks = !checks)}
-        >{#if issues}<TriangleAlert size={16} />{issues} to check{:else}<ShieldCheck
-            size={16}
-          />Rules hold{/if}</button
-      >
-      {#if checks}<ModelChecks {game} />{/if}
-    </div>
-    {#if questsOpen}<ScenarioQuests {session} onclose={() => (questsOpen = false)} />{/if}
+    {/snippet}
+    {#if scopeState.panel === 'quests'}<ScenarioQuests
+        {session}
+        onclose={() => (scopeState.panel = '')}
+      />{/if}
+    {#if scopeState.panel === 'build'}<BuildPanel onclose={() => (scopeState.panel = '')} />{/if}
   </Factory3D>
 {:else}
   <ScenarioPage {session} />
@@ -178,18 +191,19 @@
 
 <style>
   .dock {
-    position: fixed;
-    right: 10px;
-    top: calc(64px + env(safe-area-inset-top));
-    z-index: 30;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 960px;
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
+    align-items: center;
     gap: 4px;
     padding: 6px;
     border-radius: 16px;
-    background: var(--glass);
-    backdrop-filter: blur(10px);
+    background: #fbfaf5;
     box-shadow: 0 6px 20px rgba(60, 70, 50, 0.14);
+    overflow-x: auto;
+    justify-content: space-between;
   }
   .dock button {
     position: relative;
@@ -260,17 +274,9 @@
     padding: 8px 10px;
   }
   .checks {
-    position: fixed;
-    left: 10px;
-    top: calc(64px + env(safe-area-inset-top));
-    z-index: 30;
     display: grid;
     gap: 6px;
     width: min(320px, calc(100vw - 100px));
-    pointer-events: none;
-  }
-  .checks > * {
-    pointer-events: auto;
   }
   .checks > button {
     justify-self: start;
@@ -291,33 +297,43 @@
   .checks > button.warn {
     color: #b3541e;
   }
-  @media (max-width: 759px) {
+  .speed {
+    display: flex;
+  }
+  .dock button {
+    min-width: 44px;
+  }
+  .sep {
+    width: 1px;
+    height: auto;
+    align-self: stretch;
+    margin: 4px 2px;
+  }
+  .pop {
+    right: 0;
+    bottom: calc(100% + 8px);
+  }
+  /* Wide screens: the dock is a column down the right edge (out of the bottom stack). */
+  @media (min-width: 760px) {
     .dock {
-      top: auto;
-      right: 8px;
-      left: 8px;
-      bottom: calc(70px + env(safe-area-inset-bottom));
-      flex-direction: row;
-      overflow-x: auto;
-      justify-content: space-between;
-    }
-    .dock button {
-      min-width: 44px;
+      position: fixed;
+      right: 10px;
+      top: calc(64px + env(safe-area-inset-top));
+      width: auto;
+      flex-direction: column;
+      overflow: visible;
     }
     .speed {
-      flex-direction: row;
+      flex-direction: column;
     }
     .sep {
-      width: 1px;
-      height: auto;
-      margin: 4px 2px;
+      width: auto;
+      height: 1px;
+      margin: 2px 6px;
     }
     .pop {
-      right: 0;
-      bottom: calc(100% + 8px);
-    }
-    .checks {
-      top: calc(104px + env(safe-area-inset-top));
+      right: calc(100% + 8px);
+      bottom: 0;
     }
   }
 </style>

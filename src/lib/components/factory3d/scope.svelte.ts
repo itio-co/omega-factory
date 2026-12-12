@@ -3,13 +3,23 @@ import { ACTIVE, setActive } from '../../game/model/active';
 import { DEFAULT_MODEL, DEFAULT_SOURCES } from '../../game/model/default';
 import { load as loadModel } from '../../game/model/load';
 import {
+  applyOverrides,
   EMPTY_SCOPE,
   parseScenario,
   scenarioToYaml,
   type ScenarioT,
   type Scope,
 } from '../../game/model/scope';
-import { setShared, shared } from './scene/core';
+import { setNavLock, setShared, shared } from './scene/core';
+import {
+  editOverrides,
+  layoutWith,
+  MAX_COUNT,
+  moveStation,
+  NO_EDITS,
+  type Cell,
+  type Edits,
+} from '../../game/model/placement';
 
 const KEY = 'omega.scenarios';
 type FlowRoot = keyof typeof shared.flow;
@@ -26,8 +36,29 @@ class ScopeState {
   phase = $state<'pick' | 'play'>('pick');
   /** The active Quest (the entry the player chose). */
   questId = $state('');
-  /** Player changes made while playing, e.g. adding a cable assembler back. */
-  playOverrides = $state<NonNullable<ScenarioT['overrides']>>([]);
+  /** The player's changes in this Scenario: machine counts per group and station cells (saved per Scenario). */
+  edits = $state<Edits>({ counts: {}, moves: {} });
+  /** The one open panel next to the game: the Quests or the Build panel ('' = none). */
+  panel = $state<'' | 'quests' | 'build'>('');
+  /** The station the player tapped on the Floor Plan ('' = none). */
+  selected = $state('');
+  /** The board registers how to close its Tree sheet, so the Flame and the Tree never both stay open. */
+  closeTree: (() => void) | null = null;
+  closeSheet: (() => void) | null = null;
+  /** Set by an edit: the next Floor Plan build keeps the camera and skips the pop-in. */
+  keepView = false;
+  /** Count edits as overrides, applied after the Scenario's own (goals and the Flame read them). */
+  get playOverrides() {
+    return editOverrides(this.edits);
+  }
+  /** The active Scenario with the player's own count edits applied: what the line and the Flame compute from. */
+  get effective(): ScenarioT | undefined {
+    const sc = this.all.find((x) => x.id === this.scenarioId);
+    const own = this.ignoreOverrides ? [] : (sc?.overrides ?? []);
+    const extra = this.playOverrides;
+    if (!sc) return extra.length ? ({ id: 'play', overrides: extra } as ScenarioT) : undefined;
+    return extra.length || this.ignoreOverrides ? { ...sc, overrides: [...own, ...extra] } : sc;
+  }
   /** The player undid the active Scenario's overrides while playing. */
   ignoreOverrides = $state(false);
   /** Sim seconds the line has met its throughput goal. */
@@ -59,6 +90,11 @@ class ScopeState {
     const want = this.all.find((s) => s.id === id);
     await this.usePack(want?.pack ?? '');
     this.scenarioId = id;
+    this.edits = loadEdits(id);
+    this.selected = '';
+    this.ignoreOverrides = false;
+    setNavLock(want?.kind === 'game');
+    await this.applyLayout();
     this.modelRev++;
     const sc = this.all.find((s) => s.id === id);
     if (!sc) return this.set({ ...EMPTY_SCOPE });
@@ -74,6 +110,48 @@ class ScopeState {
         (sc.scope.building ?? '') +
         '&level=' +
         (sc.scope.level ?? 1);
+  }
+  /** The Floor Plan the player sees: the model's layout with the effective counts and the saved moves. */
+  async applyLayout() {
+    const lay = await import('./scene/layout');
+    lay.setFactoryLayout(layoutWith(ACTIVE, this.effective, this.edits.moves));
+  }
+  private async changed() {
+    this.keepView = true;
+    saveEdits(this.scenarioId, this.edits);
+    await this.applyLayout();
+    this.modelRev++;
+  }
+  /** Add (or remove, with a negative delta) machines in a station group. Returns the new count. */
+  async addMachines(id: string, delta: number): Promise<number> {
+    const comp = ACTIVE.factory.components.find((c) => c.id === id);
+    const cur = this.effectiveCount(id);
+    if (!comp || comp.count === undefined) return cur;
+    const next = Math.max(1, Math.min(MAX_COUNT, cur + delta));
+    if (next === cur) return cur;
+    this.edits = { ...this.edits, counts: { ...this.edits.counts, [id]: next } };
+    await this.changed();
+    return next;
+  }
+  /** Machines now in a group (the model's count, the Scenario's override, the player's edit). */
+  effectiveCount(id: string): number {
+    const sc = this.effective;
+    const base = sc ? applyOverrides(ACTIVE, sc) : ACTIVE;
+    return base.factory.components.find((c) => c.id === id)?.count ?? 1;
+  }
+  /** Move a station to a cell. Returns why it cannot, or null when it moved. */
+  async moveTo(id: string, cell: Cell): Promise<string | null> {
+    const L = layoutWith(ACTIVE, this.effective, this.edits.moves);
+    const r = moveStation(L, id, cell);
+    if (!r.ok) return r.reason;
+    this.edits = { ...this.edits, moves: { ...this.edits.moves, [id]: cell } };
+    await this.changed();
+    return null;
+  }
+  /** Drop the player's changes in this Scenario. */
+  async resetEdits() {
+    this.edits = { counts: {}, moves: {} };
+    await this.changed();
   }
   /** Load a pack on top of the bundled model ('' = back to the bundled model). */
   private async usePack(pack: string) {
@@ -137,6 +215,28 @@ function load(): ScenarioT[] {
     return (JSON.parse(localStorage.getItem(KEY) ?? '[]') as string[]).map(parseScenario);
   } catch {
     return [];
+  }
+}
+const EDITS = 'omega.edits';
+const editKey = (id: string) => id || 'free';
+function loadEdits(id: string): Edits {
+  try {
+    const all = JSON.parse(localStorage.getItem(EDITS) ?? '{}') as Record<string, Edits>;
+    const e = all[editKey(id)];
+    return e
+      ? { counts: { ...e.counts }, moves: { ...e.moves } }
+      : { ...NO_EDITS, counts: {}, moves: {} };
+  } catch {
+    return { counts: {}, moves: {} };
+  }
+}
+function saveEdits(id: string, e: Edits) {
+  try {
+    const all = JSON.parse(localStorage.getItem(EDITS) ?? '{}') as Record<string, Edits>;
+    all[editKey(id)] = e;
+    localStorage.setItem(EDITS, JSON.stringify(all));
+  } catch {
+    /* storage unavailable: the edits live for this session */
   }
 }
 const LAST = 'omega.scenario.last';

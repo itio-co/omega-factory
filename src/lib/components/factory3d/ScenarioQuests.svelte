@@ -66,11 +66,11 @@
     right: 76px;
     top: calc(64px + env(safe-area-inset-top));
     width: min(340px, calc(100vw - 96px));
-    max-height: 70vh;
+    max-height: calc(100dvh - var(--bottom-h, 0px) - 90px);
     overflow: auto;
     padding: 12px 14px;
     border-radius: 16px;
-    background: rgba(255, 255, 255, 0.95);
+    background: #fff;
     box-shadow: 0 10px 30px rgba(40, 50, 40, 0.22);
     color: #1d2330;
     font-size: 13px;
@@ -114,8 +114,9 @@
       right: 8px;
       left: 8px;
       top: auto;
-      bottom: calc(130px + env(safe-area-inset-bottom));
+      bottom: calc(var(--bottom-h, 0px) + 8px);
       width: auto;
+      max-height: calc(100dvh - var(--bottom-h, 0px) - 220px);
     }
   }
 </style>

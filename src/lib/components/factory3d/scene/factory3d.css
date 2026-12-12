@@ -50,6 +50,7 @@
     overflow: hidden;
   }
   .tag {
+    max-width: 190px;
     position: absolute;
     left: 0;
     top: 0;
@@ -72,6 +73,14 @@
     pointer-events: auto;
     cursor: pointer;
     transition: opacity 0.2s;
+  }
+  .tag span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* The game numbers live in the dock and Quests; the floating pill would sit under the time bar. */
+  &.shell .hud-stats {
+    display: none;
   }
   .tag i {
     width: 7px;
@@ -210,11 +219,13 @@
     bottom: 0;
     padding: 6px 18px calc(env(safe-area-inset-bottom) + 18px);
     border-radius: 20px 20px 0 0;
-    background: rgba(255, 255, 255, 0.86);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
+    background: #fff;
     box-shadow: 0 -10px 40px rgba(40, 50, 30, 0.18);
-    transform: translateY(110%);
+    /* A bottom sheet sits above the bottom stack (Flame, dock, time bar), never over it. */
+    bottom: var(--bottom-h, 0px);
+    max-height: 42vh;
+    overflow: auto;
+    transform: translateY(calc(100% + var(--bottom-h, 0px) + 24px));
     transition: transform 0.28s cubic-bezier(0.2, 0.9, 0.3, 1);
     z-index: 5;
   }
@@ -316,7 +327,7 @@
     .sheet {
       left: auto;
       right: 14px;
-      bottom: 14px;
+      bottom: calc(var(--bottom-h, 0px) + 14px);
       width: 340px;
       border-radius: 18px;
       transform: translateX(120%);
@@ -375,16 +386,15 @@
     right: 0;
     bottom: 0;
     z-index: 6;
-    max-height: min(64vh, 520px);
-    height: min(64vh, 520px);
+    bottom: var(--bottom-h, 0px);
+    max-height: min(46vh, 440px);
+    height: min(46vh, 440px);
     display: flex;
     flex-direction: column;
     border-radius: 20px 20px 0 0;
-    background: var(--glass);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
+    background: #fff;
     box-shadow: 0 -6px 24px rgba(40, 50, 30, 0.18);
-    transform: translateY(110%);
+    transform: translateY(calc(100% + var(--bottom-h, 0px) + 24px));
     transition: transform 0.28s ease;
     padding-bottom: env(safe-area-inset-bottom);
   }
@@ -404,8 +414,17 @@
     gap: 8px;
     padding: 4px 10px 8px;
   }
+  .tree header {
+    flex-wrap: wrap;
+  }
+  .tree header select {
+    min-width: 0;
+    max-width: 44%;
+    flex: 0 1 auto;
+  }
   .tree .find {
-    flex: 1;
+    min-width: 96px;
+    flex: 1 1 96px;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -504,8 +523,8 @@
     .tree {
       left: 14px;
       right: auto;
-      top: calc(env(safe-area-inset-top) + 64px);
-      bottom: 14px;
+      top: calc(var(--top-h, 230px) + 8px);
+      bottom: calc(var(--bottom-h, 0px) + 14px);
       width: 300px;
       height: auto;
       max-height: none;

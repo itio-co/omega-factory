@@ -10,13 +10,22 @@
     chart = $state(false);
   const metric = $derived(ACTIVE.metrics.find((m) => m.id === s.metric) ?? ACTIVE.metrics[0]);
   const sc = $derived(s.all.find((x) => x.id === s.scenarioId));
-  const model = $derived(sc ? applyOverrides(ACTIVE, sc) : ACTIVE);
+  // The Scenario's changes and the player's own (added machines) both count.
+  const model = $derived(s.effective ? applyOverrides(ACTIVE, s.effective) : ACTIVE);
   const tree = $derived(metric ? buildFlame(model, metric.source as MetricSource, s.scope) : null);
   const root = $derived(tree ? (findFlame(tree, zoom) ?? tree) : null);
   const rects = $derived(
     root ? layoutFlame(root, chart && metric?.source === 'time' ? 'chart' : 'graph') : [],
   );
   const rows = $derived(Math.max(1, ...rects.map((r) => r.depth + 1)));
+  // A metric with no data here (for example lead time on a pack without station times) falls back to one that has.
+  $effect(() => {
+    if (root && root.value > 0) return;
+    const alt = ACTIVE.metrics.find(
+      (m) => m.id !== s.metric && buildFlame(model, m.source as MetricSource, s.scope).value > 0,
+    );
+    if (alt) s.metric = alt.id;
+  });
   const fmt = (v: number) => (v >= 100 ? v.toFixed(0) : v.toFixed(2));
 </script>
 
@@ -32,7 +41,7 @@
     {#if metric?.source === 'time'}<label
         ><input type="checkbox" bind:checked={chart} /> Time on x (flame chart)</label
       >{/if}
-    {#if sc?.overrides?.length}<span class="tag">What-if: {sc.name ?? sc.id}</span>{/if}
+    {#if sc?.overrides?.length}<span class="whatif">What-if: {sc.name ?? sc.id}</span>{/if}
     {#if root}<span class="tot">{root.name}: {fmt(root.value)} {metric?.unit ?? ''}</span>{/if}
   </header>
   {#if rects.length > 1}
@@ -50,42 +59,34 @@
       {/each}
     </div>
   {:else}<p class="empty">
-      Nothing to profile for this metric in this scope. Load a pack with station times, for example
-      packs/v8-line.yaml.
+      Nothing to profile for this metric in this scope. Try another metric.
     </p>{/if}
 </section>
 
 <style>
   .flame {
-    position: fixed;
-    left: 50%;
-    transform: translateX(-50%);
-    bottom: calc(92px + env(safe-area-inset-bottom));
-    width: min(960px, 94vw);
+    box-sizing: border-box;
+    width: min(960px, 100%);
+    max-height: min(26vh, 240px);
+    overflow: auto;
     padding: 8px 10px 10px;
     border-radius: 14px;
-    background: rgba(255, 255, 255, 0.82);
-    backdrop-filter: blur(8px);
-    z-index: 40;
+    background: #fbfaf5;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
     font-size: 12px;
     color: #1d2330;
   }
-  @media (max-width: 759px) {
-    /* The mobile dock sits at the bottom; keep the Flame panel above it so the dock stays tappable. */
-    .flame {
-      bottom: calc(150px + env(safe-area-inset-bottom));
-    }
-  }
   header {
     display: flex;
-    gap: 10px;
+    flex-wrap: wrap;
+    gap: 6px 10px;
     align-items: center;
     margin-bottom: 6px;
   }
   .tot {
     margin-left: auto;
   }
-  .tag {
+  .whatif {
     background: #ffd36b;
     border-radius: 999px;
     padding: 1px 8px;

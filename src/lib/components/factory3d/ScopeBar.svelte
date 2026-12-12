@@ -2,35 +2,58 @@
   import { scopeState as s, backToScenarios } from './scope.svelte';
   import { ACTIVE } from '../../game/model/active';
 
-  // In the game: only a small chip with the active Scenario name, top-left under the model checks.
-  // Tapping it asks, then returns to the Scenario page. The Flame toggle sits next to it.
+  // In the game: a chip with the active Scenario name (own row, truncated), then Flame, Build and Views.
+  // Tapping the chip asks, then returns to the Scenario page.
   const active = $derived(s.all.find((x) => x.id === s.scenarioId));
   const views = $derived(s.all.filter((x) => x.kind !== 'game'));
+  // Build (add and remove machines) shows when the Scenario's pack has machine groups with a count.
+  const groups = $derived(
+    ACTIVE.factory.components.filter((c) => c.type === 'machine' && c.count !== undefined),
+  );
   let menu = $state(false);
   function leave() {
     if (confirm('Back to the Scenario page?')) backToScenarios();
+  }
+  function flame() {
+    if (!s.flame) {
+      s.closeTree?.();
+      s.closeSheet?.();
+    }
+    s.flame = !s.flame;
   }
 </script>
 
 <div class="chips" data-testid="scenario-chip-row">
   <button
-    class="chip"
+    class="chip name"
     data-testid="scenario-chip"
     onclick={leave}
     title="Back to the Scenario page"
   >
     <span class="lbl">Scenario</span><b>{active?.name ?? 'Free play'}</b>
   </button>
-  <button
-    class="chip flame"
-    class:on={s.flame}
-    aria-pressed={s.flame}
-    data-testid="flame-toggle"
-    onclick={() => (s.flame = !s.flame)}>Flame</button
-  >
-  <button class="chip" data-testid="views-menu" aria-expanded={menu} onclick={() => (menu = !menu)}
-    >Views</button
-  >
+  <div class="row">
+    <button
+      class="chip"
+      class:on={s.flame}
+      aria-pressed={s.flame}
+      data-testid="flame-toggle"
+      onclick={flame}>Flame</button
+    >
+    {#if groups.length}<button
+        class="chip"
+        class:on={s.panel === 'build'}
+        aria-pressed={s.panel === 'build'}
+        data-testid="build-toggle"
+        onclick={() => (s.panel = s.panel === 'build' ? '' : 'build')}>Build</button
+      >{/if}
+    <button
+      class="chip"
+      data-testid="views-menu"
+      aria-expanded={menu}
+      onclick={() => (menu = !menu)}>Views</button
+    >
+  </div>
   {#if menu}
     <div class="menu" data-testid="views-list">
       {#each views as v (v.id)}
@@ -48,30 +71,37 @@
 
 <style>
   .chips {
-    position: fixed;
-    left: 10px;
-    top: calc(100px + env(safe-area-inset-top));
-    z-index: 31;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    max-width: 100%;
+  }
+  .row {
     display: flex;
     gap: 6px;
-    max-width: calc(100vw - 96px);
   }
   .chip {
     display: flex;
     align-items: center;
     gap: 6px;
     min-width: 0;
+    max-width: 100%;
     height: 30px;
     padding: 0 12px;
     border: 0;
     border-radius: 999px;
-    background: var(--glass, rgba(255, 255, 255, 0.8));
-    backdrop-filter: blur(8px);
+    background: rgba(255, 255, 255, 0.9);
     color: var(--ink, #1d2330);
     font: inherit;
     font-size: 12px;
     cursor: pointer;
     box-shadow: 0 4px 14px rgba(60, 70, 50, 0.12);
+    flex: none;
+  }
+  .chip.name {
+    flex: 0 1 auto;
   }
   .chip .lbl {
     opacity: 0.65;
@@ -84,23 +114,19 @@
   .chip.on {
     background: #fff;
     font-weight: 600;
-  }
-  @media (max-width: 759px) {
-    .chips {
-      top: calc(140px + env(safe-area-inset-top));
-      max-width: calc(100vw - 20px);
-    }
+    outline: 2px solid #e9a93b;
   }
   .menu {
     position: absolute;
-    top: 34px;
+    top: 72px;
     left: 0;
+    z-index: 2;
     display: grid;
     gap: 4px;
     min-width: 180px;
     padding: 6px;
     border-radius: 12px;
-    background: rgba(255, 255, 255, 0.95);
+    background: #fff;
     box-shadow: 0 8px 24px rgba(40, 50, 40, 0.2);
   }
   .menu button {
@@ -112,8 +138,5 @@
     padding: 6px 8px;
     border-radius: 8px;
     cursor: pointer;
-  }
-  .chips {
-    position: fixed;
   }
 </style>

@@ -57,7 +57,13 @@ export class TreeView {
     private root: TreeNode,
     private onGo: (n: TreeNode) => void,
     private onToggle: (open: boolean) => void = () => {},
+    /** Scopes every root (any grouping) to the view; the System list to what lies inside it. */
+    private scoper: (root: TreeNode, grouping: Grouping) => TreeNode = (r) => r,
+    private systems: () => { id: string; name: string }[] = () => ACTIVE.systems,
+    placeLabel = 'Place',
   ) {
+    root = scoper(root, 'place');
+    this.root = root;
     this.open.add(root.id);
     const el = (this.el = document.createElement('aside'));
     el.className = 'tree';
@@ -77,23 +83,25 @@ export class TreeView {
     this.place = root;
     const grp = el.querySelector('select.grp') as HTMLSelectElement;
     grp.innerHTML = GROUPINGS.map(
-      (g) => '<option value="' + g.id + '">' + g.name + '</option>',
+      (g) =>
+        '<option value="' + g.id + '">' + (g.id === 'place' ? placeLabel : g.name) + '</option>',
     ).join('');
     grp.value = shared.grouping;
     grp.onchange = () => setShared({ grouping: grp.value as Grouping });
     const sys = el.querySelector('select.sys') as HTMLSelectElement;
-    sys.innerHTML = ACTIVE.systems
+    sys.innerHTML = systems()
       .map((s) => '<option value="' + s.id + '">' + s.name + '</option>')
       .join('');
-    sys.value = shared.system ?? ACTIVE.systems[0]?.id ?? '';
-    sys.hidden = !ACTIVE.systems.length;
+    sys.value = shared.system ?? systems()[0]?.id ?? '';
+    sys.hidden = !systems().length;
     sys.onchange = () => setShared({ system: sys.value });
     this.off = onShared(() => {
       grp.value = shared.grouping;
       if (shared.system) sys.value = shared.system;
       this.regroup();
     });
-    if (shared.grouping !== 'place') this.root = groupingTree(shared.grouping, shared.system);
+    if (shared.grouping !== 'place')
+      this.root = this.scoper(groupingTree(shared.grouping, shared.system), shared.grouping);
     this.input = el.querySelector('input') as HTMLInputElement;
     this.input.addEventListener('input', () => {
       this.q = this.input.value;
@@ -124,7 +132,9 @@ export class TreeView {
   /** Swap the tree for the current grouping / System (Place keeps the view's own hierarchy). */
   regroup() {
     this.root =
-      shared.grouping === 'place' ? this.place : groupingTree(shared.grouping, shared.system);
+      shared.grouping === 'place'
+        ? this.place
+        : this.scoper(groupingTree(shared.grouping, shared.system), shared.grouping);
     this.open = new Set([this.root.id]);
     this.cur = null;
     this.render();

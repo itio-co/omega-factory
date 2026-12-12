@@ -39,6 +39,7 @@ import {
   type CargoT,
 } from './schema';
 import { layoutIssues, layoutOf, type Layout } from './layoutRules';
+import { withCount } from './names';
 import { systemIssues, type Cat, type KindInfo, type Mor, type Obj } from './category';
 
 export type Issue = {
@@ -1087,7 +1088,13 @@ export function load(sources: Source[]): { model: Model | null; issues: Issue[] 
     bom: merged.bom ?? [],
     scenarios: merged.scenarios ?? [],
     metrics: merged.metrics ?? [],
-    factory: merged.factory!,
+    factory: {
+      ...merged.factory!,
+      // A group's label always carries its count field, so a stale number in the name cannot disagree with it.
+      components: merged.factory!.components.map((c) =>
+        c.count === undefined ? c : { ...c, name: withCount(c.name, c.count) },
+      ),
+    },
     world: merged.world!,
   };
   const layout = layoutOf(base.factory, isMatter);

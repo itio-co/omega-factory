@@ -25,24 +25,19 @@
 
 <style>
   .timebar {
-    position: fixed;
-    left: 50%;
-    bottom: calc(12px + env(safe-area-inset-bottom));
-    transform: translateX(-50%);
-    z-index: 60;
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     gap: 8px;
     padding: 6px 10px;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.78);
-    backdrop-filter: blur(10px);
+    background: #fbfaf5;
     box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
     font:
       12px system-ui,
       sans-serif;
     color: #3f4637;
-    max-width: calc(100vw - 24px);
+    max-width: 100%;
   }
   .levels {
     display: flex;

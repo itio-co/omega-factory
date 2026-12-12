@@ -22,59 +22,69 @@
 </script>
 
 <section class="placeview" data-testid="place-view" aria-label="Place View">
-  <nav class="crumbs" aria-label="Where you are">
-    <button onclick={onworld}>World map</button><span>›</span><b>{place?.name ?? site}</b>
-    <span>›</span><span>Floor plan</span>
-  </nav>
-  <h2>{place?.name ?? site}<small>{kind?.name ?? 'Place'} · Place View</small></h2>
-  {#if ACTIVE.systems.length}<label class="sys"
-      >System
-      <select bind:value={system} onchange={() => setShared({ system })} aria-label="System">
-        {#each ACTIVE.systems as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
-      </select></label
-    >{/if}
-  <div class="plot" aria-label="Site plot (not built yet)">
-    <p>
-      Site plot: buildings, yards, parking, docks and the paths between them. The fence is the
-      System boundary.
-    </p>
-    <small>Planned. The editor is a later slice.</small>
-  </div>
-  <h3>Buildings</h3>
-  <ul>
-    {#each buildings as b (b.id)}
-      {#each { length: b.levels } as _, i (i)}
-        <li>
-          <span>{b.name} · level {i + 1}</span>
-          <button onclick={() => onfloor(b.id, i + 1)}>Open Floor Plan</button>
-        </li>
+  <div class="body">
+    <nav class="trail" aria-label="Where you are">
+      <button onclick={onworld}>World map</button><span>›</span><b>{place?.name ?? site}</b>
+      <span>›</span><span>Floor plan</span>
+    </nav>
+    <h2>{place?.name ?? site}<small>{kind?.name ?? 'Place'} · Place View</small></h2>
+    {#if ACTIVE.systems.length}<label class="sys"
+        >System
+        <select bind:value={system} onchange={() => setShared({ system })} aria-label="System">
+          {#each ACTIVE.systems as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
+        </select></label
+      >{/if}
+    <div class="plot" aria-label="Site plot (not built yet)">
+      <p>
+        Site plot: buildings, yards, parking, docks and the paths between them. The fence is the
+        System boundary.
+      </p>
+      <small>Planned. The editor is a later slice.</small>
+    </div>
+    <h3>Buildings</h3>
+    <ul>
+      {#each buildings as b (b.id)}
+        {#each { length: b.levels } as _, i (i)}
+          <li>
+            <span>{b.name} · level {i + 1}</span>
+            <button onclick={() => onfloor(b.id, i + 1)}>Open Floor Plan</button>
+          </li>
+        {/each}
+      {:else}
+        <li class="none">No inside view for this kind of Place yet.</li>
       {/each}
-    {:else}
-      <li class="none">No inside view for this kind of Place yet.</li>
-    {/each}
-  </ul>
+    </ul>
+  </div>
 </section>
 
 <style>
   .placeview {
     position: absolute;
     inset: 0;
-    display: grid;
-    align-content: start;
-    gap: 12px;
-    padding: calc(112px + env(safe-area-inset-top)) 24px 120px;
-    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    /* Starts under the top column and ends above the bottom column, so scrolling never slides under them. */
+    padding: calc(var(--top-h, 112px) + 12px) 24px calc(var(--bottom-h, 100px) + 12px);
+    overflow: clip;
     background: linear-gradient(#ece8dc, #e0dccb);
     color: var(--ink);
   }
-  .crumbs {
+  .body {
+    display: grid;
+    align-content: start;
+    gap: 12px;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+  .trail {
     display: flex;
     gap: 8px;
     align-items: center;
     font-size: 13px;
     color: var(--muted);
   }
-  .crumbs button,
+  .trail button,
   li button {
     border: 0;
     border-radius: 999px;

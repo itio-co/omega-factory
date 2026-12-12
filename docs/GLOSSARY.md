@@ -10,3 +10,6 @@
 - **Flame Profiling**: a view where bars are the nested System hierarchy and width is a metric (lead time, cost, energy, WIP).
 - **Metric**: a YAML definition of what a Flame bar measures (name, unit, source).
 - **Lot**: a counted cohort with attribute distributions; individual objects are never stored.
+- **Edit (player edit)**: a change the player makes to a Scenario while playing: the number of machines in a station group (a count override) or a station's cell (a move). Saved per Scenario, behind the factory3d flag. Counts are statistics; only station positions are per-object.
+- **Build panel**: the panel that lists a Scenario's station groups with Add and Remove (and Reset my changes). Moving a station is by tap, then drag, on the Floor Plan.
+- **Tree scope**: the Tree shows only what lies inside the current view (Floor Plan, Place View or World map) and the active Scope.

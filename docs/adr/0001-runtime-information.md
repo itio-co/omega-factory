@@ -122,6 +122,16 @@ Decision (t151u): **Scenario = start state + its Quests (goals); the player ente
 - **Views and what-ifs.** Saved views and what-ifs (Scenarios that are not game Scenarios) are non-game tools. They are listed only in a separate "Views and what-ifs (not a game)" section on the Scenario page and in the in-game Views menu. Place filter, Save as... and the Outer line moved from the removed floating scope bar to the Scenario page.
 - **Content.** Descriptions and facts on the cards are YAML (description, facts).
 
+## Building on the Floor Plan, the view-scoped Tree and the layout stack (behind factory3d)
+
+- **Edits are Scenario state.** The player's changes live in `Edits` (`src/lib/game/model/placement.ts`): `counts` per station group (statistics, not individual machines) and `moves` (cell overrides per station, the only per-position data). They are saved per Scenario in local storage (`omega.edits`) with Save, and "Reset my changes" drops them. Counts become overrides on top of the Scenario's own, so throughput, quests, labels (`withCount`) and the Flame all read one number.
+- **Adding a machine** adds one unit to a station group (the Build panel lists the pack's groups; count 1 to 99). The cable-starved quest is solved by adding the missing cable assembler (160 to 240 a minute). Removing is the same control.
+- **Moving a station** is touch first: tap to select, drag the selected station. The drop snaps to the grid, must keep its footprint inside one floor plane and off other footprints, and belts are re-routed around solid footprints (`canPlace`, `moveStation`, `routeBelt`, then `layoutIssues` must report no new error). A refused drop reverts with a reason.
+- **Labels** come from the count: one label per station, "Name (N)". Overlapping labels are hidden, stations first.
+- **One column of chrome.** Top: flow chips, model checks, Scenario chip and its Flame, Build and Views row. Bottom: Flame, dock, time bar, all opaque and stacked (never overlapping). The Tree and station sheets sit above the bottom column (`--bottom-h`) and are opaque. Only one bottom sheet is open at a time: the Tree, a station sheet or the Flame.
+- **The Tree is scoped to the view** (`scene/treeScope.ts`): the Floor Plan shows that plan only, a Place View that Place, the World map the world, each intersected with the active Scope. The System list offers only Systems wholly inside the view.
+- **A game Scenario stays on its one Floor Plan**: the Place View and World map buttons are not offered (Free play and non-game Views keep them).
+
 ## Open questions
 
 - Port type catalogue as a pack section (extensible) vs a closed enum.
@@ -237,17 +247,17 @@ Large systems have a lot of data, so every view plays only inside a **Scope** (t
 
 ### Scope (the filters)
 
-One Scope object is shared by all views (World map, Place View, Floor Plan, Tree, Yamazumi, Flame), like the time bar, flow chips and System picker. Filters: **places**, a **System** subtree, **products**, **flow type** (matter, energy, information), **tags** and a **time window**. Everything outside the scope collapses into **one Outer node** with the aggregate in and out rate per cargo. The partition is exact: internal + inbound + outbound + excluded equals the total, per cargo (tested in \`scopeBalance\`). This reuses Inner/Outer from decision 53.
+One Scope object is shared by all views (World map, Place View, Floor Plan, Tree, Yamazumi, Flame), like the time bar, flow chips and System picker. Filters: **places**, a **System** subtree, **products**, **flow type** (matter, energy, information), **tags** and a **time window**. Everything outside the scope collapses into **one Outer node** with the aggregate in and out rate per cargo. The partition is exact: internal + inbound + outbound + excluded equals the total, per cargo (tested in `scopeBalance`). This reuses Inner/Outer from decision 53.
 
 ### Scenario (a saved scope, optionally a what-if)
 
-A Scenario is a named YAML object: a **scope**, optional parameter **overrides**, and an optional **view** (world, place, floor, flame) and **metric**. With no overrides it is a saved view. With overrides it is a what-if: the override is applied to a copy of the board (\`applyOverrides\`, the model is untouched) so results compare side by side. Example: \`v8-fast-frontdrive\` sets Front drive to 12 s and opens Flame on lead time. Packs ship Scenarios (\`views.yaml\`, \`v8-line.yaml\`); players save their own from the scope bar (\`Save as…\`, YAML in local storage). Overrides are limited to a few component fields for now (cost, demand, rate, leadTime, tags); the validator checks that scopes, products, systems, metrics and override targets exist.
+A Scenario is a named YAML object: a **scope**, optional parameter **overrides**, and an optional **view** (world, place, floor, flame) and **metric**. With no overrides it is a saved view. With overrides it is a what-if: the override is applied to a copy of the board (`applyOverrides`, the model is untouched) so results compare side by side. Example: `v8-fast-frontdrive` sets Front drive to 12 s and opens Flame on lead time. Packs ship Scenarios (`views.yaml`, `v8-line.yaml`); players save their own from the scope bar (`Save as…`, YAML in local storage). Overrides are limited to a few component fields for now (cost, demand, rate, leadTime, tags); the validator checks that scopes, products, systems, metrics and override targets exist.
 
 A Scenario is **content**, not Logic: the code only has the generic filter and override rules (decision 55). The scope bar has a Scenario picker, a Place filter, Save and the Flame toggle, and shows the Outer aggregate.
 
 ### Flame Profiling view
 
-Bars are the nested System hierarchy (world, place, building, line, station, task). Width is a selectable **metric** (lead time, cost, energy, WIP). Metrics are YAML content (\`metrics\`: id, name, unit, source, default); only the aggregation is code. Default is the aggregated **flame graph** (children side by side, width = share). Optional **flame chart** mode for the time metric puts time on x: place and building levels run in parallel, line, station and task levels in sequence. Click a bar to zoom, click the top bar to zoom out. It respects the Scope (out-of-scope bars become Outer, the total is unchanged) and the active Scenario's overrides. Fixture: \`packs/v8-line.yaml\` (Front drive is the widest station).
+Bars are the nested System hierarchy (world, place, building, line, station, task). Width is a selectable **metric** (lead time, cost, energy, WIP). Metrics are YAML content (`metrics`: id, name, unit, source, default); only the aggregation is code. Default is the aggregated **flame graph** (children side by side, width = share). Optional **flame chart** mode for the time metric puts time on x: place and building levels run in parallel, line, station and task levels in sequence. Click a bar to zoom, click the top bar to zoom out. It respects the Scope (out-of-scope bars become Outer, the total is unchanged) and the active Scenario's overrides. Fixture: `packs/v8-line.yaml` (Front drive is the widest station).
 
 Decisions: **64** one shared Scope with Outer collapse; **65** Scenario = scope + overrides + view + metric (one concept, YAML); **66** Flame Profiling over the System hierarchy with YAML metrics.
 

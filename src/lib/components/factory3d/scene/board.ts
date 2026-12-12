@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ACTIVE } from '../../../game/model/active';
 import { stationLoad, steadyState } from '../../../game/model/line';
+import { applyOverrides } from '../../../game/model/scope';
+import { canPlace } from '../../../game/model/placement';
+import { scopeTree, systemsIn } from './treeScope';
 import { scopeState } from '../scope.svelte';
 import { MOVER_HIDE_BELOW, levelRate, moverOpacity, sampleMovers } from '../movers';
 import { view } from '../view.svelte';
@@ -25,7 +28,9 @@ import { TreeView } from './tree';
 import { demoTree } from './treeData';
 import type { TreeNode } from './hierarchy';
 import {
+  CABLES,
   CRATES,
+  FLOW,
   GATE_SPAN,
   INTERIOR,
   MACHINES,
@@ -269,6 +274,7 @@ function enclosure(p: Palette, root: THREE.Group) {
   pad(hx - 0.5, 'accent');
 }
 
+let savedView: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
 const BELT_Y = 0.34;
 const centreOf = (m: Machine) => center(m);
 const elevOf = (m: Machine) => sectionById(m.section)?.elev ?? 0;
@@ -278,6 +284,9 @@ export function startBoard(container: HTMLElement) {
   if (!stage) return null;
   const p = stage.palette;
   const reduced = stage.quality.reducedMotion;
+  // After an edit the board rebuilds in place: no pop-in, and the camera stays where the player left it.
+  const keepView = scopeState.keepView;
+  const skipIntro = reduced || keepView;
   const root = stage.root;
 
   root.add(part(G.rbox(19.4, 1.0, 14.2, 0.45), p.mat('slab'), 0, -0.5, 0));
@@ -336,6 +345,10 @@ export function startBoard(container: HTMLElement) {
   ring.visible = false;
   root.add(ring);
 
+  const effModel = scopeState.effective ? applyOverrides(ACTIVE, scopeState.effective) : ACTIVE;
+  const counts = new Map(
+    effModel.factory.components.filter((c) => c.count !== undefined).map((c) => [c.id, c.count!]),
+  );
   type BuiltM = {
     group: THREE.Group;
     tick?: (t: number) => void;
@@ -354,12 +367,26 @@ export function startBoard(container: HTMLElement) {
     outer.position.set(cx, base, cz);
     outer.rotation.y = (m.rot * Math.PI) / 2;
     outer.userData.pick = { type: 'machine', id: m.id };
-    outer.scale.setScalar(reduced ? 1 : 0.001);
+    outer.scale.setScalar(skipIntro ? 1 : 0.001);
     root.add(outer);
     stage.pickables.push(outer);
-    built.set(m.id, { group: outer, tick: model.tick, m, pop: reduced ? 1 : -i * 0.12, base });
+    built.set(m.id, { group: outer, tick: model.tick, m, pop: skipIntro ? 1 : -i * 0.12, base });
     // Gates (Unload Port / Load Port) carry no floating label; their name shows in the tap sheet only.
     if (isGate(m)) return;
+    // A station group holds a counted number of machines (statistics, not objects): one small pip each, up to 30.
+    const n = counts.get(m.id);
+    if (n !== undefined) {
+      const shown = Math.min(30, n);
+      for (let k = 0; k < shown; k++) {
+        const pip = part(G.rbox(0.16, 0.16, 0.16, 0.04), p.mat('a1'), 0, 0.28, 0, false);
+        pip.position.set(
+          -m.size[0] / 2 + 0.22 + (k % 10) * 0.19,
+          0.3 + Math.floor(k / 10) * 0.17,
+          m.size[1] / 2 - 0.14,
+        );
+        outer.add(pip);
+      }
+    }
     stage.label(
       outer,
       m.name,
@@ -423,7 +450,7 @@ export function startBoard(container: HTMLElement) {
 
   // Conveyors: orthogonal polylines on grid lines, built as merged belt segments.
   const routeLoad = (from: string) => {
-    const sc = scopeState.all.find((x) => x.id === scopeState.scenarioId);
+    const sc = scopeState.effective;
     if (!ACTIVE.bom.some((x) => x.madeAt)) return 0;
     const line = steadyState(ACTIVE, sc);
     return stationLoad(line, ACTIVE, from);
@@ -462,7 +489,7 @@ export function startBoard(container: HTMLElement) {
     const load = routeLoad(rt.from);
     if (load > 1.01) (mesh.material as THREE.MeshStandardMaterial).color.set('#d0342c');
     mesh.userData.load = load;
-    mesh.scale.y = reduced ? 1 : 0.001;
+    mesh.scale.y = skipIntro ? 1 : 0.001;
     root.add(mesh);
     stage.pickables.push(mesh);
     const mark = (x: number, z: number, role: string, r = 0.2) =>
@@ -511,7 +538,7 @@ export function startBoard(container: HTMLElement) {
     });
     packets.instanceMatrix.needsUpdate = true;
   };
-  placePackets(reduced ? 1 : 0);
+  placePackets(skipIntro ? 1 : 0);
   // Movers vs routes (decision 61): routes are the default; packets and forklifts show only when time is slow enough.
   const packetMat = packets.material as THREE.MeshStandardMaterial;
   packetMat.transparent = true;
@@ -619,7 +646,7 @@ export function startBoard(container: HTMLElement) {
   const offShared = onShared(applyFlow);
   applyFlow();
 
-  let built01 = reduced ? 2 : 0;
+  let built01 = skipIntro ? 2 : 0;
   stage.animators.push((dt, t) => {
     let busy = false;
     if (built01 < 2) {
@@ -712,6 +739,11 @@ export function startBoard(container: HTMLElement) {
         return;
       }
       if (isGate(b.m)) rows.push(['Role', b.m.gate === 'inlet' ? 'Inlet' : 'Outlet']);
+      else {
+        const n = counts.get(b.m.id);
+        if (n !== undefined) rows.push(['Machines', String(n)]);
+        rows.push(['Move', 'Drag this station']);
+      }
       if (b.m.input) rows.push(['In', SHORT[b.m.input]]);
       if (b.m.output) rows.push(['Out', SHORT[b.m.output]]);
       rows.push(['Rate', b.m.rate]);
@@ -749,6 +781,7 @@ export function startBoard(container: HTMLElement) {
   const focusPart = (id: string) => {
     const b = built.get(id);
     if (!b) return;
+    tree.toggle(false);
     const v = new THREE.Vector3();
     b.group.getWorldPosition(v);
     stage.focusOn(v.x, 0, v.z);
@@ -757,12 +790,14 @@ export function startBoard(container: HTMLElement) {
   const focusPlane = (id: string) => {
     const s = sectionById(id);
     if (!s) return;
+    tree.toggle(false);
     const r = sectionRect(s);
     const v = new THREE.Vector3((r.x0 + r.x1) / 2, 0, (r.z0 + r.z1) / 2);
     root.localToWorld(v);
     stage.focusOn(v.x, 0, v.z);
     sheetPick({ type: 'plane', id });
   };
+  const view3 = { kind: 'floor' as const, site: pageParams().get('site') ?? 'f1' };
   const tree = new TreeView(
     demoTree(),
     (n: TreeNode) => {
@@ -778,10 +813,19 @@ export function startBoard(container: HTMLElement) {
         goWithFade(pageUrl('world', { focus, from: 'board' }));
       }
     },
-    (open) => open && hud.close(),
+    (open) => {
+      if (open) {
+        hud.close();
+        scopeState.flame = false;
+      }
+    },
+    (r, g) => scopeTree(r, g, view3, ACTIVE, scopeState.scope),
+    () => systemsIn(ACTIVE, view3, scopeState.scope),
+    'Plan',
   );
   hud.addTool('tree', 'Tree view', () => tree.toggle());
   stage.onPick = (pick) => {
+    scopeState.selected = pick?.type === 'machine' && !isGate(built.get(pick.id)!.m) ? pick.id : '';
     sheetPick(pick);
     tree.setCurrent(
       !pick
@@ -797,10 +841,177 @@ export function startBoard(container: HTMLElement) {
   if (focus?.startsWith('cmp:')) focusPart(focus.slice(4));
   else if (focus?.startsWith('sec:')) focusPlane(focus.slice(4));
   tree.setCurrent(focus ? [focus] : ['fac:f1']);
+  // One bottom sheet at a time: a station sheet and the Flame never stack.
+  hud.onOpen = () => {
+    if (!scopeState.keepView) scopeState.flame = false;
+  };
+  scopeState.closeSheet = () => hud.close();
+  scopeState.closeTree = () => tree.toggle(false);
+
+  // ---- Edit: tap a station to select it, drag the selected station to move it on the grid (touch first) ----
+  const dom = stage.renderer.domElement;
+  const ray = new THREE.Raycaster();
+  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const ghost = part(G.rbox(1, 0.05, 1, 0.02), p.mat('accent'), 0, 0.2, 0, false);
+  ghost.visible = false;
+  (ghost.material as THREE.MeshStandardMaterial).transparent = true;
+  (ghost.material as THREE.MeshStandardMaterial).opacity = 0.55;
+  root.add(ghost);
+  const layoutNow = () => ({
+    interior: INTERIOR,
+    sections: SECTIONS,
+    machines: MACHINES,
+    routes: ROUTES,
+    cables: CABLES,
+    crates: CRATES,
+    stocks: STOCKS,
+    flow: FLOW,
+  });
+  const ndc = (e: PointerEvent) => {
+    const r = dom.getBoundingClientRect();
+    return new THREE.Vector2(
+      ((e.clientX - r.left) / r.width) * 2 - 1,
+      -((e.clientY - r.top) / r.height) * 2 + 1,
+    );
+  };
+  const hitMachine = (e: PointerEvent): string | null => {
+    ray.setFromCamera(ndc(e), stage.camera);
+    for (const hit of ray.intersectObjects(stage.pickables, true)) {
+      let o: THREE.Object3D | null = hit.object;
+      while (o && !o.userData.pick) o = o.parent;
+      if (o) return o.userData.pick.type === 'machine' ? (o.userData.pick.id as string) : null;
+    }
+    return null;
+  };
+  const floorPoint = (e: PointerEvent, y: number) => {
+    ray.setFromCamera(ndc(e), stage.camera);
+    plane.constant = -y;
+    const v = new THREE.Vector3();
+    if (!ray.ray.intersectPlane(plane, v)) return null;
+    return root.worldToLocal(v);
+  };
+  type Drag = {
+    id: string;
+    b: BuiltM;
+    dx: number;
+    dz: number;
+    cell: [number, number];
+    why: string | null;
+    moved: boolean;
+    sx: number;
+    sy: number;
+  };
+  let drag: Drag | null = null;
+  const showAt = (d: Drag) => {
+    const m = d.b.m;
+    d.b.group.position.set(d.cell[0] + m.size[0] / 2, d.b.base, d.cell[1] + m.size[1] / 2);
+    ghost.scale.set(m.size[0], 1, m.size[1]);
+    ghost.position.set(d.cell[0] + m.size[0] / 2, d.b.base + 0.12, d.cell[1] + m.size[1] / 2);
+    (ghost.material as THREE.MeshStandardMaterial).color.set(d.why ? '#d0342c' : '#3aa655');
+    ghost.visible = true;
+    stage.invalidate();
+  };
+  dom.addEventListener(
+    'pointerdown',
+    (e) => {
+      const id = scopeState.selected;
+      if (!id || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      const b = built.get(id);
+      if (!b || isGate(b.m) || hitMachine(e) !== id) return;
+      const pt = floorPoint(e, b.base);
+      if (!pt) return;
+      const [cx, cz] = centreOf(b.m);
+      drag = {
+        id,
+        b,
+        dx: cx - pt.x,
+        dz: cz - pt.z,
+        cell: [b.m.cell[0], b.m.cell[1]],
+        why: null,
+        moved: false,
+        sx: e.clientX,
+        sy: e.clientY,
+      };
+      e.stopImmediatePropagation();
+      dom.setPointerCapture?.(e.pointerId);
+    },
+    { capture: true },
+  );
+  dom.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 6) return;
+    const pt = floorPoint(e, drag.b.base);
+    if (!pt) return;
+    drag.moved = true;
+    const m = drag.b.m;
+    drag.cell = [
+      Math.round(pt.x + drag.dx - m.size[0] / 2),
+      Math.round(pt.z + drag.dz - m.size[1] / 2),
+    ];
+    drag.why = canPlace(layoutNow(), m.id, drag.cell);
+    showAt(drag);
+  });
+  const finish = (e: PointerEvent) => {
+    const d = drag;
+    drag = null;
+    if (!d) return;
+    dom.releasePointerCapture?.(e.pointerId);
+    ghost.visible = false;
+    if (!d.moved) return;
+    const same = d.cell[0] === d.b.m.cell[0] && d.cell[1] === d.b.m.cell[1];
+    const back = () => {
+      d.b.group.position.set(centreOf(d.b.m)[0], d.b.base, centreOf(d.b.m)[1]);
+      stage.invalidate();
+    };
+    if (same) return back();
+    if (d.why) {
+      back();
+      hud.toast(d.why);
+      return;
+    }
+    void scopeState.moveTo(d.id, d.cell).then((why) => {
+      if (why) {
+        back();
+        hud.toast(why);
+      }
+    });
+  };
+  dom.addEventListener('pointerup', finish);
+  dom.addEventListener('pointercancel', finish);
+  // Read-only helpers for tests and screenshots: where a station or a cell is on screen.
+  if (import.meta.env.DEV || navigator.webdriver) {
+    const toScreen = (x: number, y: number, z: number) => {
+      const r = dom.getBoundingClientRect();
+      const v = root.localToWorld(new THREE.Vector3(x, y, z)).project(stage.camera);
+      return { x: r.left + (v.x * 0.5 + 0.5) * r.width, y: r.top + (-v.y * 0.5 + 0.5) * r.height };
+    };
+    (window as unknown as Record<string, unknown>).__f3d = {
+      station: (id: string) => {
+        const b = built.get(id);
+        return b ? toScreen(b.group.position.x, b.base + 0.4, b.group.position.z) : null;
+      },
+      cell: (x: number, z: number) => toScreen(x, 0.2, z),
+      cellOf: (id: string) => built.get(id)?.m.cell ?? null,
+    };
+  }
+  if (keepView && savedView) {
+    stage.fit(false);
+    stage.camera.position.copy(savedView.pos);
+    stage.controls.target.copy(savedView.target);
+    stage.camera.lookAt(savedView.target);
+    stage.controls.update();
+    stage.invalidate();
+  }
+  scopeState.keepView = false;
+  if (keepView && scopeState.selected && built.has(scopeState.selected))
+    stage.onPick({ type: 'machine', id: scopeState.selected });
   return {
     stage,
     hud,
     dispose() {
+      savedView = { pos: stage.camera.position.clone(), target: stage.controls.target.clone() };
+      scopeState.closeTree = null;
+      scopeState.closeSheet = null;
       clearInterval(credTimer);
       offShared();
       tree.dispose();

@@ -40,6 +40,8 @@ import { CONTINENT_CENTRE, findNode, pathTo, pruneBelowPlace, type TreeNode } fr
 import { demoTree } from './treeData';
 import { ICONS } from './icons';
 import { TreeView } from './tree';
+import { scopeTree } from './treeScope';
+import { scopeState } from '../scope.svelte';
 import { NODES, EDGES, type NodeDef, type EdgeDef } from './worldData';
 import { EDGE_ROUTES, MODE_NAME, HUBS, gcKm, hubById } from './routes';
 import { THEMES, loadThemeId, saveThemeId, type ThemeId } from './themes';
@@ -1918,8 +1920,20 @@ export function startGlobe(container: HTMLElement) {
               }),
             )
           : g.goTo(n),
-    (open) => open && hud.close(),
+    (open) => {
+      if (open) {
+        hud.close();
+        scopeState.flame = false;
+      }
+    },
+    (r, grouping) => scopeTree(r, grouping, { kind: 'world' }, ACTIVE, scopeState.scope),
+    () => ACTIVE.systems,
   );
+  hud.onOpen = () => {
+    scopeState.flame = false;
+  };
+  scopeState.closeSheet = () => hud.close();
+  scopeState.closeTree = () => tree.toggle(false);
   hud.addTool('tree', 'Tree view', () => tree.toggle());
   g.onSync = (ids) => tree.setCurrent(ids);
   // Shared filter and System picker: redraw routes; a picked System flies to its boundary.

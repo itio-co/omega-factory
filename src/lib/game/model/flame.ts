@@ -50,7 +50,8 @@ function station(c: Model['factory']['components'][number], source: MetricSource
   const lt = secondsOf(c.leadTime);
   const k = raw.length && lt > 0 && sumT > 0 ? lt / sumT : 1;
   const tasks = raw.map((t) => ({ ...t, time: t.time * k }));
-  const time = raw.length ? (lt > 0 ? lt : sumT) : lt;
+  // A station with no tasks and no lead time takes one cycle (its cycleTime) per craft.
+  const time = raw.length ? (lt > 0 ? lt : sumT) : lt > 0 ? lt : secondsOf(c.cycleTime);
   const total =
     source === 'time'
       ? time

@@ -23,20 +23,16 @@
 
 <style>
   .flowchips {
-    position: fixed;
-    left: 50%;
-    top: calc(64px + env(safe-area-inset-top));
-    transform: translateX(-50%);
     display: flex;
+    flex-wrap: wrap;
     gap: 6px;
-    z-index: 30;
   }
   button {
     height: 30px;
     padding: 0 12px;
     border: 0;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.55);
+    background: rgba(255, 255, 255, 0.8);
     color: inherit;
     font: inherit;
     font-size: 12px;
