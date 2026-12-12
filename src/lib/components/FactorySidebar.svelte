@@ -32,7 +32,8 @@
   import NodeIcon from './NodeIcon.svelte';
   import { diagnoseLink } from '../game/transport';
   import QuestTracker from './QuestTracker.svelte';
-  let { session }: { session: Session } = $props();
+  import ModelChecks from './factory3d/ModelChecks.svelte';
+  let { session, factory3d = false }: { session: Session; factory3d?: boolean } = $props();
   const game = $derived(session.editorGame);
   const node = $derived(
     game.definition.nodes.find(
@@ -234,4 +235,5 @@
       <p>Model. Build. Simulate.<br />Understand. Improve. Realize.</p>
     </div>
   {/if}
+  {#if factory3d}<ModelChecks {game} />{/if}
 </aside>

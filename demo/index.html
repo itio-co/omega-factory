@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#ece8dc" />
+    <title>Omega Factory · 3D board demo</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="stage" aria-label="Omega Factory · 3D board demo 3D scene"></div>
+    <script type="module">
+      import { bootModel } from './model/boot.ts';
+      await bootModel();
+      const { startBoard } = await import('./board.ts');
+      startBoard(document.getElementById('stage'));
+    </script>
+  </body>
+</html>

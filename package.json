@@ -19,7 +19,9 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "server": "node server/main.mjs",
-    "test:server": "node --test server/*.test.mjs"
+    "test:server": "node --test server/*.test.mjs",
+    "demo:build": "vite build -c vite.demo.config.ts",
+    "demo:check": "tsc -p demo/tsconfig.json"
   },
   "build": {
     "appId": "io.itio.omegafactory",
@@ -58,6 +60,7 @@
     "js-yaml": "^4.3.2",
     "svelte": "^5.57.2",
     "three": "^0.186.1",
+    "yaml": "^2.9.1",
     "zod": "^4.6.5"
   },
   "devDependencies": {

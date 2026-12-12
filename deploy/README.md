@@ -83,13 +83,14 @@ PVC are separate work. Do not put Wish YAML on the nginx temporary volume.
 The image serves `/omega-factory/config.json` with every feature off:
 
 ```json
-{ "features": { "wishes": false, "maximizeOnLaunch": false } }
+{ "features": { "wishes": false, "maximizeOnLaunch": false, "factory3d": false } }
 ```
 
 | Flag               | When `true`                                                                                                                     |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
 | `wishes`           | Shows the **Make a Wish** button and form. The Wish server must also run with `WISH_ENABLED=1` for submissions to be accepted.  |
 | `maximizeOnLaunch` | An installed desktop app window fills the screen once per app launch. A reload never re-maximizes a window the player restored. |
+| `factory3d`        | Replaces the factory board, World map and Transport network with the 3D stage (work in progress).                               |
 
 To turn a feature on after approval, without rebuilding, mount a ConfigMap over that
 one file. Only a literal `true` enables a flag, and a flag left out of the file is

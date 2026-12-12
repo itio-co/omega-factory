@@ -1,0 +1,1630 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "omega": {
+      "type": "number",
+      "const": 1
+    },
+    "flowKinds": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/__schema0"
+      }
+    },
+    "cargo": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]*$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]*$"
+          },
+          "color": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "solid-discrete",
+              "solid-bulk",
+              "liquid",
+              "gas"
+            ]
+          },
+          "unit": {
+            "type": "string"
+          },
+          "spec": {
+            "type": "object",
+            "properties": {
+              "dims": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "volume": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "unitMass": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "density": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "basis": {
+                "type": "object",
+                "properties": {
+                  "pressure": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "temperature": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "pressure",
+                  "temperature"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "packaging": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "level": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                },
+                "per": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "level",
+                "per"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "lot": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "moq": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "hazmat": {
+            "type": "string"
+          },
+          "tempClass": {
+            "type": "string",
+            "enum": [
+              "ambient",
+              "chilled",
+              "frozen",
+              "hot",
+              "cryogenic"
+            ]
+          },
+          "pressureClass": {
+            "type": "string",
+            "enum": [
+              "atmospheric",
+              "low",
+              "high"
+            ]
+          },
+          "lhv": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "opaque": {
+            "type": "boolean"
+          },
+          "price": {
+            "type": "number",
+            "minimum": 0
+          },
+          "form": {
+            "type": "string",
+            "enum": [
+              "electric",
+              "thermal",
+              "mechanical",
+              "chemical"
+            ]
+          },
+          "carrier": {
+            "type": "string",
+            "enum": [
+              "paper",
+              "radio",
+              "optical",
+              "electric",
+              "media"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "externals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]*$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kinds": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]*$"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "systems": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]*$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]*$"
+          },
+          "boundary": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "interfaces": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": "string"
+                },
+                "dir": {
+                  "type": "string",
+                  "enum": [
+                    "in",
+                    "out",
+                    "both"
+                  ]
+                },
+                "kinds": {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                  }
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "at",
+                "dir",
+                "kinds"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "scope": {
+            "type": "object",
+            "properties": {
+              "flowKinds": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                }
+              },
+              "types": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "agents": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "flowKinds"
+            ],
+            "additionalProperties": false
+          },
+          "granularity": {
+            "default": "site",
+            "type": "string",
+            "enum": [
+              "continent",
+              "country",
+              "region",
+              "city",
+              "site",
+              "section",
+              "component"
+            ]
+          },
+          "timeScale": {
+            "type": "string",
+            "enum": [
+              "s",
+              "min",
+              "h",
+              "shift",
+              "day",
+              "month",
+              "year"
+            ]
+          },
+          "kpis": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "horizon": {
+            "type": "string"
+          },
+          "view": {
+            "default": "world",
+            "type": "string",
+            "enum": [
+              "world",
+              "board"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "boundary",
+          "scope"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "factory": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]*$"
+        },
+        "site": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]*$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "interior": {
+          "type": "object",
+          "properties": {
+            "x0": {
+              "type": "number"
+            },
+            "x1": {
+              "type": "number"
+            },
+            "z0": {
+              "type": "number"
+            },
+            "z1": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "x0",
+            "x1",
+            "z0",
+            "z1"
+          ],
+          "additionalProperties": false
+        },
+        "sections": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "origin": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "size": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "cell": {
+                "default": 1,
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "elev": {
+                "default": 0,
+                "type": "number"
+              },
+              "tint": {
+                "default": "planeA",
+                "type": "string",
+                "enum": [
+                  "planeA",
+                  "planeB",
+                  "planeC"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "origin",
+              "size"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "components": {
+          "minItems": 2,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "machine",
+                  "storage",
+                  "port",
+                  "utility"
+                ]
+              },
+              "model": {
+                "type": "string",
+                "enum": [
+                  "import",
+                  "export",
+                  "storage",
+                  "buffer",
+                  "smelter",
+                  "press",
+                  "assembler",
+                  "power"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "gate": {
+                "type": "string",
+                "enum": [
+                  "inlet",
+                  "outlet"
+                ]
+              },
+              "section": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$"
+              },
+              "cell": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "size": {
+                "default": [
+                  2,
+                  2
+                ],
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "rot": {
+                "default": 0,
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "const": 0
+                  },
+                  {
+                    "type": "number",
+                    "const": 1
+                  },
+                  {
+                    "type": "number",
+                    "const": 2
+                  },
+                  {
+                    "type": "number",
+                    "const": 3
+                  }
+                ]
+              },
+              "input": {
+                "default": null,
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "output": {
+                "default": null,
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "rate": {
+                "default": "",
+                "type": "string"
+              },
+              "stock": {
+                "type": "object",
+                "properties": {
+                  "item": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                  },
+                  "cap": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "slots": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "levels": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "item",
+                  "cap",
+                  "slots",
+                  "levels"
+                ],
+                "additionalProperties": false
+              },
+              "node": {
+                "type": "string",
+                "enum": [
+                  "assembler",
+                  "merger",
+                  "separator",
+                  "splitter",
+                  "melt",
+                  "freeze",
+                  "evaporate",
+                  "condense",
+                  "liquefy",
+                  "regasify",
+                  "combust",
+                  "pack",
+                  "unpack"
+                ]
+              },
+              "container": {
+                "type": "string",
+                "enum": [
+                  "pallet",
+                  "warehouse",
+                  "container",
+                  "belt",
+                  "silo",
+                  "bulk-carrier",
+                  "conveyor",
+                  "tank",
+                  "pipe",
+                  "tanker",
+                  "pipeline",
+                  "pressure-vessel",
+                  "lng-carrier"
+                ]
+              },
+              "capacity": {
+                "type": "object",
+                "properties": {
+                  "mass": {
+                    "type": [
+                      "string",
+                      "number"
+                    ]
+                  },
+                  "volume": {
+                    "type": [
+                      "string",
+                      "number"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              "custody": {
+                "type": "boolean"
+              },
+              "meter": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "scale",
+                      "weighbridge",
+                      "flow-meter",
+                      "tank-gauge",
+                      "power-meter"
+                    ]
+                  },
+                  "accuracy": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 0.5
+                  },
+                  "calibrateDays": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                },
+                "required": [
+                  "kind",
+                  "accuracy"
+                ],
+                "additionalProperties": false
+              },
+              "demand": {
+                "type": [
+                  "string",
+                  "number"
+                ]
+              },
+              "timeScale": {
+                "type": "string",
+                "enum": [
+                  "s",
+                  "min",
+                  "h",
+                  "shift",
+                  "day",
+                  "month",
+                  "year"
+                ]
+              },
+              "leadTime": {
+                "type": [
+                  "string",
+                  "number"
+                ]
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "power-plant",
+                  "solar",
+                  "wind",
+                  "boiler"
+                ]
+              },
+              "store": {
+                "type": "string",
+                "enum": [
+                  "battery",
+                  "thermal-storage"
+                ]
+              },
+              "efficiency": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1
+              },
+              "pack": {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                  },
+                  "to": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                  }
+                },
+                "required": [
+                  "from",
+                  "to"
+                ],
+                "additionalProperties": false
+              },
+              "ratios": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              },
+              "loss": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "note": {
+                "default": "",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "model",
+              "name",
+              "cell"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "flows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "cargo": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$"
+              },
+              "rate": {
+                "type": "number",
+                "minimum": 0
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              },
+              "origin": {
+                "type": "string",
+                "enum": [
+                  "inner",
+                  "outer"
+                ]
+              },
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "inner",
+                  "outer"
+                ]
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "cargo"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "chain": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]*$"
+          }
+        },
+        "props": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "section": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$"
+              },
+              "cell": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
+              }
+            },
+            "required": [
+              "section",
+              "cell"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "id",
+        "site",
+        "name",
+        "interior",
+        "sections",
+        "components",
+        "flows"
+      ],
+      "additionalProperties": false
+    },
+    "world": {
+      "type": "object",
+      "properties": {
+        "sites": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "factory",
+                  "supplier",
+                  "market"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "lon": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              },
+              "lat": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
+              },
+              "place": {
+                "type": "object",
+                "properties": {
+                  "continent": {
+                    "type": "string"
+                  },
+                  "cc": {
+                    "type": "string"
+                  },
+                  "country": {
+                    "type": "string"
+                  },
+                  "region": {
+                    "type": "string"
+                  },
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "continent",
+                  "cc",
+                  "country",
+                  "region",
+                  "city"
+                ],
+                "additionalProperties": false
+              },
+              "rows": {
+                "default": {},
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "note": {
+                "default": "",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "name",
+              "lon",
+              "lat",
+              "place"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "flows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$"
+              },
+              "to": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$"
+              },
+              "cargo": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$"
+              },
+              "rate": {
+                "type": "number",
+                "minimum": 0
+              },
+              "data": {
+                "type": "string"
+              },
+              "via": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                }
+              },
+              "origin": {
+                "type": "string",
+                "enum": [
+                  "inner",
+                  "outer"
+                ]
+              },
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "inner",
+                  "outer"
+                ]
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "cargo",
+              "rate"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "hubs": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "port",
+                  "airport",
+                  "rail",
+                  "city"
+                ]
+              },
+              "lon": {
+                "type": "number"
+              },
+              "lat": {
+                "type": "number"
+              },
+              "harbourKm": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "type",
+              "lon",
+              "lat"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "routes": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$"
+              },
+              "legs": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "road",
+                        "sea",
+                        "rail",
+                        "air",
+                        "pipeline"
+                      ]
+                    },
+                    "to": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                    },
+                    "via": {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "items": false,
+                        "minItems": 2,
+                        "maxItems": 2
+                      }
+                    },
+                    "avoid": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "mode",
+                    "to"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "id",
+              "from",
+              "legs"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "infra": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "data-center",
+                  "fiber",
+                  "subsea-cable",
+                  "cell-tower"
+                ]
+              },
+              "lon": {
+                "type": "number"
+              },
+              "lat": {
+                "type": "number"
+              },
+              "bandwidth": {
+                "type": "string"
+              },
+              "storage": {
+                "type": "string"
+              },
+              "demand": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "type",
+              "lon",
+              "lat"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "infoThreshold": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sites",
+        "flows"
+      ],
+      "additionalProperties": false
+    },
+    "infoSystems": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]*$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]*$"
+          },
+          "components": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "client",
+                    "lb",
+                    "app",
+                    "cache",
+                    "db-primary",
+                    "db-replica",
+                    "queue",
+                    "cdn",
+                    "worker",
+                    "object-storage",
+                    "rate-limiter",
+                    "pubsub",
+                    "erp",
+                    "wms",
+                    "mes"
+                  ]
+                },
+                "cell": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "replicas": {
+                  "default": 1,
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "capacity": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "latencyMs": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "hitRate": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "costPerMonth": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "power": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "type"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                },
+                "to": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                },
+                "qps": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "payload": {
+                  "type": "string"
+                },
+                "latencyMs": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "errorRate": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "from",
+                "to"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "goals": {
+            "type": "object",
+            "properties": {
+              "nines": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 9
+              },
+              "budget": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "peakRps": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "p99Ms": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "nines"
+            ],
+            "additionalProperties": false
+          },
+          "failures": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "component": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "crash",
+                    "slow",
+                    "restart",
+                    "partition"
+                  ]
+                },
+                "at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "component",
+                "kind"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "controls": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                },
+                "to": {
+                  "type": "string"
+                },
+                "effect": {
+                  "default": "stop",
+                  "type": "string",
+                  "enum": [
+                    "degrade",
+                    "stop"
+                  ]
+                }
+              },
+              "required": [
+                "from",
+                "to"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "host",
+          "components",
+          "links"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "void": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]*$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "dir": {
+            "default": "both",
+            "type": "string",
+            "enum": [
+              "in",
+              "out",
+              "both"
+            ]
+          },
+          "items": {
+            "default": [
+              "*"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "buy": {
+            "type": "number",
+            "minimum": 0
+          },
+          "sell": {
+            "type": "number",
+            "minimum": 0
+          },
+          "dispose": {
+            "type": "number",
+            "minimum": 0
+          },
+          "cap": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "free": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "bom": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "product": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]*$"
+          },
+          "makes": {
+            "default": 1,
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "item": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                },
+                "qty": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "scrap": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "item",
+                "qty"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "byproducts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "item": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                },
+                "qty": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "required": [
+                "item",
+                "qty"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "madeAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "product",
+          "parts"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "omega"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "__schema0": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]*$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "unit": {
+          "type": "string"
+        },
+        "conservation": {
+          "type": "string",
+          "enum": [
+            "mass",
+            "lossy",
+            "copy",
+            "ledger"
+          ]
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/__schema0"
+          }
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

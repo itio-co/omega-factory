@@ -6,3 +6,10 @@ playwright-report
 package-lock.json
 
 .kido/brains
+
+demo/public/data
+
+# hand-formatted model data (compact flow maps)
+src/lib/game/packs/*.yaml
+demo/data/
+src/lib/game/packs/omega.schema.json

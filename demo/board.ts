@@ -1,0 +1,671 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import {
+  G,
+  Hud,
+  Stage,
+  clamp01,
+  easeOutBack,
+  fadeIn,
+  goWithFade,
+  pageUrl,
+  part,
+  type Palette,
+} from './core';
+import { TreeView } from './tree';
+import { demoTree } from './treeData';
+import type { TreeNode } from './hierarchy';
+import {
+  CRATES,
+  GATE_SPAN,
+  INTERIOR,
+  MACHINES,
+  ROUTES,
+  SECTIONS,
+  STOCKS,
+  StockSim,
+  center,
+  stackLevels,
+  crossings,
+  isGate,
+  sectionById,
+  sectionRect,
+  type Machine,
+} from './layout';
+
+// Factory Mode shows only the inside of the factory: everything flows through the inlet and outlet.
+type Kind =
+  | 'supplier'
+  | 'import'
+  | 'storage'
+  | 'buffer'
+  | 'smelter'
+  | 'press'
+  | 'assembler'
+  | 'export'
+  | 'customer';
+const SHORT: Record<string, string> = {
+  ore: 'Ore',
+  ingot: 'Ingot',
+  plate: 'Plate',
+  frame: 'Frame',
+};
+
+type Built = { group: THREE.Group; tick?: (t: number) => void };
+
+function machine(kind: Kind, p: Palette): Built {
+  const g = new THREE.Group();
+  const add = (m: THREE.Object3D) => (g.add(m), m);
+  add(part(G.rbox(2.6, 0.24, 2.6, 0.1), p.mat('slabSide'), 0, 0.12, 0));
+  if (kind === 'supplier') {
+    const rocks = [
+      [-0.55, 0.55, 0.35, 0.55],
+      [0.45, 0.48, -0.35, 0.48],
+      [0.35, 0.36, 0.6, 0.36],
+    ];
+    for (const [x, y, z, r] of rocks) {
+      const m = part(G.ico(r), p.mat('ore', { rough: 0.9 }), x, y, z);
+      m.rotation.set(x * 2, z * 3, 0.3);
+      add(m);
+    }
+    add(part(G.cyl(0.12, 0.12, 1.6), p.mat('dark'), -0.6, 1.0, -0.6));
+    const head = add(part(G.rbox(0.6, 0.3, 0.6, 0.08), p.mat('accent'), -0.6, 1.85, -0.6));
+    return { group: g, tick: (t) => (head.rotation.y = t * 1.6) };
+  }
+  // Wall gates drawn as their physical form: a loading dock (bay door, platform, bumpers).
+  // The inlet is the Unload Port, the outlet is the Load Port.
+  if (kind === 'import' || kind === 'export') {
+    const c = kind === 'import' ? 'a2' : 'accent';
+    const f = kind === 'import' ? 1 : -1;
+    // Bay door frame and a door that slides up and down.
+    add(part(G.rbox(0.34, 2.1, 0.5, 0.1), p.mat('light'), -0.95, 1.2, 0));
+    add(part(G.rbox(0.34, 2.1, 0.5, 0.1), p.mat('light'), 0.95, 1.2, 0));
+    add(part(G.rbox(2.3, 0.36, 0.56, 0.1), p.mat(c), 0, 2.35, 0));
+    const door = add(
+      part(G.rbox(1.55, 1.7, 0.1, 0.04), p.mat('metal', { metal: 0.3, rough: 0.5 }), 0, 1.1, 0),
+    );
+    for (let k = 0; k < 4; k++)
+      add(part(G.rbox(1.5, 0.04, 0.03, 0.01), p.mat('dark'), 0, 0.5 + k * 0.4, 0.06 * f, false));
+    // Dock platform on the inside, with a hazard stripe on its lip and two rubber bumpers.
+    add(part(G.rbox(2.2, 0.34, 1.1, 0.06), p.mat('slabSide'), 0, 0.3, 0.75 * f));
+    add(part(G.rbox(2.2, 0.06, 0.12, 0.02), p.mat('accent'), 0, 0.49, 1.27 * f, false));
+    for (const x of [-0.7, 0.7])
+      add(part(G.rbox(0.34, 0.22, 0.16, 0.05), p.mat('dark'), x, 0.32, 1.36 * f, false));
+    // Small canopy over the bay.
+    add(part(G.rbox(2.5, 0.1, 1.0, 0.04), p.mat(c), 0, 2.62, 0.45 * f));
+    return {
+      group: g,
+      tick: (t) => (door.position.y = 1.1 + (Math.sin(t * 0.8) * 0.5 + 0.5) * 0.35),
+    };
+  }
+  if (kind === 'smelter') {
+    add(part(G.rbox(1.9, 1.5, 1.6, 0.22), p.mat('a3'), 0, 0.99, 0));
+    add(part(G.rbox(2.05, 0.22, 1.75, 0.1), p.mat('dark'), 0, 1.82, 0));
+    add(part(G.cyl(0.24, 0.3, 1.5), p.mat('dark'), -0.5, 2.6, -0.35));
+    const mouth = part(
+      G.rbox(0.9, 0.5, 0.12, 0.08),
+      p.mat('glow', { emissive: 'glow', intensity: 1.2 }),
+      0,
+      0.75,
+      0.81,
+      false,
+    );
+    add(mouth);
+    const puffs: THREE.Mesh[] = [];
+    for (let i = 0; i < 3; i++) {
+      const s = part(G.sphere(0.26), p.mat('light', { rough: 1 }), -0.5, 3.4, -0.35, false);
+      puffs.push(s);
+      add(s);
+    }
+    const glow = mouth.material as THREE.MeshStandardMaterial;
+    return {
+      group: g,
+      tick: (t) => {
+        glow.emissiveIntensity = 0.9 + Math.sin(t * 5) * 0.35;
+        puffs.forEach((s, i) => {
+          const k = (t * 0.45 + i / 3) % 1;
+          s.position.y = 3.4 + k * 1.6;
+          s.position.x = -0.5 + Math.sin(k * 4 + i) * 0.18;
+          s.scale.setScalar(0.5 + k * 0.9);
+          s.visible = k < 0.92;
+        });
+      },
+    };
+  }
+  if (kind === 'press') {
+    add(part(G.rbox(0.36, 2.3, 1.2, 0.12), p.mat('a1'), -0.8, 1.35, 0));
+    add(part(G.rbox(0.36, 2.3, 1.2, 0.12), p.mat('a1'), 0.8, 1.35, 0));
+    add(part(G.rbox(2.0, 0.4, 1.3, 0.14), p.mat('a1'), 0, 2.55, 0));
+    add(part(G.rbox(1.3, 0.3, 1.1, 0.1), p.mat('metal', { metal: 0.4, rough: 0.4 }), 0, 0.4, 0));
+    const ram = add(part(G.rbox(1.0, 0.36, 0.9, 0.1), p.mat('dark'), 0, 1.6, 0));
+    const rod = add(
+      part(G.cyl(0.14, 0.14, 1.0), p.mat('metal', { metal: 0.5, rough: 0.35 }), 0, 2.1, 0),
+    );
+    return {
+      group: g,
+      tick: (t) => {
+        const k = Math.pow(Math.abs(Math.sin(t * 2.2)), 4);
+        ram.position.y = 1.6 - k * 0.85;
+        rod.position.y = 2.1 - k * 0.42;
+      },
+    };
+  }
+  if (kind === 'assembler') {
+    add(part(G.cyl(1.0, 1.15, 0.5, 28), p.mat('dark'), 0, 0.48, 0));
+    const ring = new THREE.Group();
+    ring.position.y = 1.55;
+    ring.add(part(G.torus(0.85, 0.16), p.mat('a2', { metal: 0.2, rough: 0.45 })));
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      ring.add(
+        part(
+          G.rbox(0.34, 0.34, 0.34, 0.08),
+          p.mat(i % 2 ? 'a2' : 'accent'),
+          Math.cos(a) * 0.85,
+          Math.sin(a) * 0.85,
+          0,
+        ),
+      );
+    }
+    add(ring);
+    add(part(G.cyl(0.12, 0.12, 0.9), p.mat('metal'), 0, 0.95, 0));
+    return { group: g, tick: (t) => (ring.rotation.z = t * 0.9) };
+  }
+  if (kind === 'storage' || kind === 'buffer') {
+    // Pallet rack: deck, four posts, one shelf. Crate stacks are added per storage unit later.
+    const w = 2.2;
+    add(part(G.rbox(w, 0.12, w, 0.04), p.mat('dark'), 0, 0.3, 0));
+    for (const x of [-w / 2 + 0.1, w / 2 - 0.1])
+      for (const z of [-w / 2 + 0.1, w / 2 - 0.1])
+        add(
+          part(G.rbox(0.12, 2.0, 0.12, 0.03), p.mat(kind === 'buffer' ? 'a2' : 'a1'), x, 1.24, z),
+        );
+    add(
+      part(G.rbox(w + 0.1, 0.1, w + 0.1, 0.03), p.mat(kind === 'buffer' ? 'a2' : 'a1'), 0, 2.26, 0),
+    );
+    return { group: g };
+  }
+  // customer shop
+  add(part(G.rbox(2.0, 1.4, 1.6, 0.2), p.mat('light'), 0, 0.94, 0));
+  add(part(G.rbox(2.3, 0.3, 1.9, 0.12), p.mat('accent'), 0, 1.78, 0));
+  add(part(G.rbox(1.2, 0.6, 0.1, 0.05), p.mat('glass', { rough: 0.2 }), 0, 0.95, 0.81));
+  const sign = add(part(G.rbox(0.8, 0.36, 0.12, 0.06), p.mat('a1'), 0, 2.2, 0.2));
+  return { group: g, tick: (t) => (sign.rotation.y = Math.sin(t * 1.3) * 0.25) };
+}
+
+/**
+ * Closed factory enclosure on integer grid lines: a low wall on all four sides with exactly
+ * two openings, the inlet (left) and the outlet (right).
+ */
+function enclosure(p: Palette, root: THREE.Group) {
+  const H = 0.8,
+    T = 0.32,
+    hx = INTERIOR.x1,
+    hz = INTERIOR.z1,
+    g = GATE_SPAN.inlet.z1;
+  const wall = (x: number, z: number, len: number, alongX: boolean) => {
+    root.add(
+      part(
+        alongX ? G.rbox(len, H, T, 0.12) : G.rbox(T, H, len, 0.12),
+        p.mat('light'),
+        x,
+        H / 2 + 0.08,
+        z,
+      ),
+    );
+    root.add(
+      part(
+        alongX ? G.rbox(len, 0.12, T + 0.08, 0.05) : G.rbox(T + 0.08, 0.12, len, 0.05),
+        p.mat('a1'),
+        x,
+        H + 0.13,
+        z,
+        false,
+      ),
+    );
+  };
+  wall(0, -hz, hx * 2 + T, true);
+  wall(0, hz, hx * 2 + T, true);
+  for (const x of [-hx, hx]) {
+    wall(x, (-hz - g) / 2, hz - g, false);
+    wall(x, (hz + g) / 2, hz - g, false);
+  }
+  for (const [x, z] of [
+    [-hx, -hz],
+    [-hx, hz],
+    [hx, -hz],
+    [hx, hz],
+    [-hx, -g],
+    [-hx, g],
+    [hx, -g],
+    [hx, g],
+  ])
+    root.add(part(G.rbox(0.56, H + 0.5, 0.56, 0.14), p.mat('dark'), x, (H + 0.5) / 2 + 0.08, z));
+  // Gate floor pads: one cell wide, two cells long, with a direction arrow (both point +x:
+  // in at the inlet, out at the outlet).
+  const pad = (cx: number, role: string) => {
+    root.add(part(G.rbox(1, 0.04, 2, 0.02), p.mat(role), cx, 0.1, 0, false));
+    const a = part(
+      G.cone(0.3, 0.55),
+      p.mat(role, { emissive: role, intensity: 0.4 }),
+      cx,
+      0.17,
+      0,
+      false,
+    );
+    a.rotation.z = -Math.PI / 2;
+    root.add(a);
+  };
+  pad(-hx + 0.5, 'a2');
+  pad(hx - 0.5, 'accent');
+}
+
+const BELT_Y = 0.34;
+const centreOf = (m: Machine) => center(m);
+const elevOf = (m: Machine) => sectionById(m.section)?.elev ?? 0;
+
+export function startBoard(container: HTMLElement) {
+  const stage = Stage.create(container);
+  if (!stage) return;
+  const p = stage.palette;
+  const reduced = stage.quality.reducedMotion;
+  const root = stage.root;
+
+  root.add(part(G.rbox(19.4, 1.0, 14.2, 0.45), p.mat('slab'), 0, -0.5, 0));
+  // Base floor between the planes: the corridors that conveyors cross through.
+  root.add(part(G.rbox(16, 0.1, 12, 0.05), p.mat('corridor'), 0, 0.02, 0, false));
+
+  // Grid planes: one tile per section, each with its own grid, tint and elevation step.
+  const gridPts: number[] = [];
+  for (const s of SECTIONS) {
+    const r = sectionRect(s);
+    const w = r.x1 - r.x0,
+      d = r.z1 - r.z0;
+    const tile = part(
+      G.rbox(w, 0.12, d, 0.05),
+      p.mat(s.tint),
+      r.x0 + w / 2,
+      s.elev + 0.04,
+      r.z0 + d / 2,
+      false,
+    );
+    tile.userData.pick = { type: 'plane', id: s.id };
+    root.add(tile);
+    stage.pickables.push(tile);
+    const y = s.elev + 0.112;
+    for (let i = 0; i <= s.size[0]; i++)
+      gridPts.push(r.x0 + i * s.cell, y, r.z0, r.x0 + i * s.cell, y, r.z1);
+    for (let j = 0; j <= s.size[1]; j++)
+      gridPts.push(r.x0, y, r.z0 + j * s.cell, r.x1, y, r.z0 + j * s.cell);
+  }
+  const gridGeo = new THREE.BufferGeometry();
+  gridGeo.setAttribute('position', new THREE.Float32BufferAttribute(gridPts, 3));
+  const gridMat = new THREE.LineBasicMaterial({
+    color: p.theme.colors.gridLine,
+    transparent: true,
+    opacity: 0.85,
+  });
+  root.add(new THREE.LineSegments(gridGeo, gridMat));
+
+  enclosure(p, root);
+  for (const [sid, cx, cz] of CRATES) {
+    const e = sectionById(sid)!.elev;
+    root.add(part(G.rbox(0.62, 0.62, 0.62, 0.09), p.mat('a3'), cx + 0.5, e + 0.4, cz + 0.5));
+  }
+  stage.setExtent(19.4, 14.2);
+  stage.limitView({ w: 6.5, d: 4.5 }, 0.5, 1.15);
+
+  const ring = part(
+    G.torus(1.35, 0.06),
+    p.mat('ring', { emissive: 'ring', intensity: 0.6 }),
+    0,
+    0.2,
+    0,
+    false,
+  );
+  ring.rotation.x = Math.PI / 2;
+  ring.visible = false;
+  root.add(ring);
+
+  type BuiltM = {
+    group: THREE.Group;
+    tick?: (t: number) => void;
+    m: Machine;
+    pop: number;
+    base: number;
+  };
+  const built = new Map<string, BuiltM>();
+  MACHINES.forEach((m, i) => {
+    const model = machine(m.kind as Kind, p);
+    model.group.scale.setScalar(isGate(m) ? 1 : 0.8);
+    const outer = new THREE.Group();
+    outer.add(model.group);
+    const [cx, cz] = centreOf(m);
+    const base = elevOf(m);
+    outer.position.set(cx, base, cz);
+    outer.rotation.y = (m.rot * Math.PI) / 2;
+    outer.userData.pick = { type: 'machine', id: m.id };
+    outer.scale.setScalar(reduced ? 1 : 0.001);
+    root.add(outer);
+    stage.pickables.push(outer);
+    built.set(m.id, { group: outer, tick: model.tick, m, pop: reduced ? 1 : -i * 0.12, base });
+    // Gates (Unload Port / Load Port) carry no floating label; their name shows in the tap sheet only.
+    if (isGate(m)) return;
+    stage.label(
+      outer,
+      m.name,
+      p.theme.colors[m.output ?? m.input ?? 'accent'],
+      isGate(m) ? 2.6 : 2.7,
+      {
+        type: 'machine',
+        id: m.id,
+      },
+    );
+  });
+  // Storage stacks: one crate per level per slot; visible count follows the simulated quantity.
+  const sim = new StockSim();
+  const CRATE_H = 0.42;
+  const stacks = STOCKS.map((st) => {
+    const b = built.get(st.id)!;
+    const m = b.m;
+    const cols = m.size[0] >= 2 ? 2 : 1;
+    const rows = Math.ceil(st.slots / cols);
+    const crates: THREE.Mesh[][] = [];
+    for (let i = 0; i < st.slots; i++) {
+      const cx = ((i % cols) - (cols - 1) / 2) * 0.85;
+      const cz = (Math.floor(i / cols) - (rows - 1) / 2) * 0.85;
+      const col: THREE.Mesh[] = [];
+      for (let l = 0; l < st.levels; l++) {
+        const c = part(
+          G.rbox(0.66, CRATE_H - 0.04, 0.66, 0.07),
+          p.mat(st.item),
+          cx,
+          0.36 + CRATE_H / 2 + l * CRATE_H,
+          cz,
+        );
+        c.visible = false;
+        b.group.children[0].add(c);
+        col.push(c);
+      }
+      crates.push(col);
+    }
+    return { st, crates, shown: -1 };
+  });
+  const updateStacks = () => {
+    for (const s of stacks) {
+      const lv = stackLevels(sim.get(s.st.id), s.st);
+      const key = lv.reduce((a, b) => a + b, 0);
+      if (key === s.shown) continue;
+      s.shown = key;
+      lv.forEach((n, i) => s.crates[i].forEach((c, l) => (c.visible = l < n)));
+    }
+  };
+  updateStacks();
+
+  const planeTags: THREE.Object3D[] = [];
+  for (const s of SECTIONS) {
+    const r = sectionRect(s);
+    const a = new THREE.Object3D();
+    a.position.set((r.x0 + r.x1) / 2, s.elev + 0.12, r.z0 + 0.1);
+    root.add(a);
+    planeTags.push(a);
+    stage.label(a, s.name, p.theme.colors.a1, 0.1, { type: 'plane', id: s.id });
+  }
+
+  // Conveyors: orthogonal polylines on grid lines, built as merged belt segments.
+  type Route = {
+    id: string;
+    curve: THREE.CurvePath<THREE.Vector3>;
+    mesh: THREE.Mesh;
+    res: string;
+    from: string;
+    to: string;
+  };
+  const BELT_W = 0.34;
+  const routes: Route[] = ROUTES.map((rt) => {
+    const pts = rt.pts.map(([x, z]) => new THREE.Vector3(x, BELT_Y, z));
+    const curve = new THREE.CurvePath<THREE.Vector3>();
+    const parts: THREE.BufferGeometry[] = [];
+    pts.forEach((pt, i) => {
+      parts.push(G.rbox(BELT_W, 0.16, BELT_W, 0.06).clone().translate(pt.x, pt.y, pt.z));
+      if (i === 0) return;
+      const a = pts[i - 1];
+      curve.add(new THREE.LineCurve3(a.clone(), pt.clone()));
+      const len = a.distanceTo(pt);
+      const alongX = a.z === pt.z;
+      parts.push(
+        (alongX ? G.rbox(len, 0.16, BELT_W, 0.06) : G.rbox(BELT_W, 0.16, len, 0.06))
+          .clone()
+          .translate((a.x + pt.x) / 2, BELT_Y, (a.z + pt.z) / 2),
+      );
+    });
+    const mesh = new THREE.Mesh(mergeGeometries(parts, false), p.mat('route', { rough: 0.5 }));
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.userData.pick = { type: 'route', id: rt.from + '-' + rt.to };
+    mesh.scale.y = reduced ? 1 : 0.001;
+    root.add(mesh);
+    stage.pickables.push(mesh);
+    const mark = (x: number, z: number, role: string, r = 0.2) =>
+      root.add(part(G.cyl(r, r, 0.06, 16), p.mat(role), x, BELT_Y + 0.1, z, false));
+    mark(rt.pts[0][0], rt.pts[0][1], rt.res);
+    mark(rt.pts.at(-1)![0], rt.pts.at(-1)![1], rt.res);
+    // Connection points where the belt passes from one plane to the next.
+    for (const [x, z] of crossings(rt.pts)) mark(x, z, 'accent', 0.16);
+    return { id: rt.from + '-' + rt.to, curve, mesh, res: rt.res, from: rt.from, to: rt.to };
+  });
+
+  const PER = 4;
+  const packets = new THREE.InstancedMesh(
+    G.sphere(0.17),
+    new THREE.MeshStandardMaterial({
+      roughness: 0.35,
+      emissive: '#ffffff',
+      emissiveIntensity: 0.18,
+    }),
+    routes.length * PER,
+  );
+  packets.castShadow = true;
+  root.add(packets);
+  const paintPackets = () => {
+    routes.forEach((r, i) => {
+      for (let k = 0; k < PER; k++) packets.setColorAt(i * PER + k, p.color(r.res));
+    });
+    if (packets.instanceColor) packets.instanceColor.needsUpdate = true;
+  };
+  paintPackets();
+  const mtx = new THREE.Matrix4(),
+    pos = new THREE.Vector3();
+  let phase = 0;
+  // Packets spawn at the route start (the inlet gate for incoming flow) and shrink into the
+  // end point (the outlet gate for outgoing flow).
+  const placePackets = (show: number) => {
+    routes.forEach((r, i) => {
+      for (let k = 0; k < PER; k++) {
+        const u = (phase * 0.2 + k / PER + i * 0.13) % 1;
+        r.curve.getPointAt(u, pos);
+        pos.y += 0.17;
+        const s = show * (u < 0.05 ? u / 0.05 : u > 0.95 ? (1 - u) / 0.05 : 1);
+        mtx.makeScale(s, s, s).setPosition(pos);
+        packets.setMatrixAt(i * PER + k, mtx);
+      }
+    });
+    packets.instanceMatrix.needsUpdate = true;
+  };
+  placePackets(reduced ? 1 : 0);
+
+  let built01 = reduced ? 2 : 0;
+  stage.animators.push((dt, t) => {
+    let busy = false;
+    if (built01 < 2) {
+      built01 += dt;
+      busy = true;
+      for (const b of built.values()) {
+        b.pop += dt / 0.55;
+        const k = clamp01(b.pop);
+        b.group.scale.setScalar(Math.max(0.001, easeOutBack(k)));
+        b.group.position.y = b.base + (1 - k) * -0.6;
+      }
+      const draw = clamp01((built01 - 0.9) / 0.8);
+      for (const r of routes) r.mesh.scale.y = Math.max(0.001, easeOutBack(draw));
+      placePackets(clamp01((built01 - 1.6) / 0.4));
+    }
+    if (stage.playing) {
+      sim.step(dt);
+      updateStacks();
+      busy = true;
+    }
+    if (stage.playing && !reduced) {
+      for (const b of built.values()) b.tick?.(t);
+      phase += dt;
+      placePackets(1);
+      busy = true;
+    }
+    if (ring.visible && !reduced) {
+      ring.scale.setScalar(1 + Math.sin(t * 4) * 0.04);
+      busy = true;
+    }
+    return busy;
+  });
+
+  const hud = new Hud(stage, 'board', [
+    'Tap a machine, belt or floor plane for details',
+    'Drag to orbit · pinch to zoom · two fingers to pan',
+    'Everything sits on the grid; belts cross planes at the dots',
+    'Unload Port is the inlet, Load Port is the outlet; storage stacks show stock',
+    'Palette switches Diorama / Sky Lab',
+  ]);
+  let credits = 1240;
+  const stats = () =>
+    hud.setStats([
+      ['bolt', '0.5/s'],
+      ['coin', credits.toLocaleString()],
+    ]);
+  stats();
+  setInterval(() => {
+    if (!stage.playing || document.hidden) return;
+    credits += 55;
+    stats();
+  }, 1000);
+
+  stage.onTheme = () => {
+    paintPackets();
+    gridMat.color.set(p.theme.colors.gridLine);
+    const dots = container.querySelectorAll<HTMLElement>('.tag i');
+    const labelled = MACHINES.filter((m) => !isGate(m));
+    labelled.forEach(
+      (m, i) => (dots[i].style.background = p.theme.colors[m.output ?? m.input ?? 'accent']),
+    );
+    planeTags.forEach((_, i) => (dots[labelled.length + i].style.background = p.theme.colors.a1));
+  };
+  stage.onPick = (pick) => {
+    if (!pick) {
+      ring.visible = false;
+      hud.close();
+      stage.invalidate();
+      return;
+    }
+    const tone = stage.playing ? 'good' : 'idle';
+    const status = stage.playing ? 'Running' : 'Paused';
+    if (pick.type === 'machine') {
+      const b = built.get(pick.id)!;
+      ring.position.set(b.group.position.x, b.base + 0.2, b.group.position.z);
+      ring.scale.setScalar(isGate(b.m) ? 0.8 : 1);
+      ring.visible = true;
+      const rows: [string, string][] = [];
+      const stock = STOCKS.find((x) => x.id === b.m.id);
+      if (stock) {
+        rows.push(['Item', SHORT[stock.item]]);
+        rows.push(['Stock', Math.floor(sim.get(stock.id)) + ' / ' + stock.cap]);
+        rows.push(['Fill', Math.round((sim.get(stock.id) / stock.cap) * 100) + '%']);
+        if (b.m.section) rows.push(['Plane', sectionById(b.m.section)!.name]);
+        hud.open(b.m.name, tone, status, rows, b.m.note);
+        stage.invalidate();
+        return;
+      }
+      if (isGate(b.m)) rows.push(['Role', b.m.gate === 'inlet' ? 'Inlet' : 'Outlet']);
+      if (b.m.input) rows.push(['In', SHORT[b.m.input]]);
+      if (b.m.output) rows.push(['Out', SHORT[b.m.output]]);
+      rows.push(['Rate', b.m.rate]);
+      if (b.m.section) rows.push(['Plane', sectionById(b.m.section)!.name]);
+      hud.open(b.m.name, tone, status, rows, b.m.note);
+    } else if (pick.type === 'plane') {
+      const s = sectionById(pick.id)!;
+      ring.visible = false;
+      hud.open(
+        s.name + ' plane',
+        'idle',
+        'Grid',
+        [
+          ['Cells', s.size[0] + '×' + s.size[1]],
+          ['Items', String(MACHINES.filter((m) => m.section === s.id).length)],
+        ],
+        'Each plane has its own grid. Items snap to its cells and belts cross between planes at the connection dots.',
+      );
+    } else {
+      const r = routes.find((x) => x.id === pick.id)!;
+      ring.visible = false;
+      hud.open(SHORT[r.res] + ' belt', tone, stage.playing ? 'Flowing' : 'Paused', [
+        ['From', built.get(r.from)!.m.name],
+        ['To', built.get(r.to)!.m.name],
+        ['Rate', built.get(r.to)!.m.rate],
+      ]);
+    }
+    stage.invalidate();
+  };
+  stage.fit(true);
+
+  // ---- Tree View: same hierarchy as the world map; board rows focus here, world rows open the map ----
+  fadeIn();
+  const sheetPick = stage.onPick;
+  const focusPart = (id: string) => {
+    const b = built.get(id);
+    if (!b) return;
+    const v = new THREE.Vector3();
+    b.group.getWorldPosition(v);
+    stage.focusOn(v.x, 0, v.z);
+    sheetPick({ type: 'machine', id });
+  };
+  const focusPlane = (id: string) => {
+    const s = sectionById(id);
+    if (!s) return;
+    const r = sectionRect(s);
+    const v = new THREE.Vector3((r.x0 + r.x1) / 2, 0, (r.z0 + r.z1) / 2);
+    root.localToWorld(v);
+    stage.focusOn(v.x, 0, v.z);
+    sheetPick({ type: 'plane', id });
+  };
+  const tree = new TreeView(
+    demoTree(),
+    (n: TreeNode) => {
+      if (n.kind === 'component') focusPart(n.ref!);
+      else if (n.kind === 'section') focusPlane(n.ref!);
+      else if (n.kind === 'factory' && n.ref === 'f1') {
+        sheetPick(null);
+        stage.fit(true);
+        tree.toggle(false);
+      } else {
+        const focus = n.kind === 'site' || n.kind === 'factory' ? 'site:' + n.ref : n.id;
+        goWithFade(pageUrl('world', { focus, from: 'board' }));
+      }
+    },
+    (open) => open && hud.close(),
+  );
+  hud.addTool('tree', 'Tree view', () => tree.toggle());
+  stage.onPick = (pick) => {
+    sheetPick(pick);
+    tree.setCurrent(
+      !pick
+        ? ['fac:f1']
+        : pick.type === 'machine'
+          ? ['cmp:' + pick.id]
+          : pick.type === 'plane'
+            ? ['sec:' + pick.id]
+            : ['fac:f1'],
+    );
+  };
+  const focus = new URLSearchParams(location.search).get('focus');
+  if (focus?.startsWith('cmp:')) focusPart(focus.slice(4));
+  else if (focus?.startsWith('sec:')) focusPlane(focus.slice(4));
+  tree.setCurrent(focus ? [focus] : ['fac:f1']);
+}

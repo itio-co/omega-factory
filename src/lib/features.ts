@@ -2,10 +2,15 @@
 const FEATURES = {
   wishes: 'VITE_FEATURE_WISHES',
   maximizeOnLaunch: 'VITE_FEATURE_MAXIMIZE_ON_LAUNCH',
+  factory3d: 'VITE_FEATURE_FACTORY3D',
 } as const;
 export type Feature = keyof typeof FEATURES;
 export type Features = Record<Feature, boolean>;
-export const ALL_OFF: Features = Object.freeze({ wishes: false, maximizeOnLaunch: false });
+export const ALL_OFF: Features = Object.freeze({
+  wishes: false,
+  maximizeOnLaunch: false,
+  factory3d: false,
+});
 
 type Env = { DEV?: boolean; [key: string]: unknown };
 
