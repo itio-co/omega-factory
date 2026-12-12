@@ -38,6 +38,14 @@ class Fake {
   }
   setAttribute() {}
   setPointerCapture() {}
+  prepend() {}
+  insertBefore() {}
+  closest() {
+    return null;
+  }
+  scrollIntoView() {}
+  firstChild = null;
+  offsetWidth = 0;
   getContext() {
     return {};
   }
@@ -181,6 +189,36 @@ describe('globe smoke test', () => {
     expect(g.sel).toEqual({ kind: 'edge', id: 'f1-f2' });
     g.selectHub('rotterdam');
     expect(g.sel.id).toBe('hub:rotterdam');
+    // zoom levels: band by altitude, snap after a free pinch, crumbs and tree sync
+    g.cam.lon = 100.5;
+    g.cam.lat = 13.75;
+    g.cam.dist = g.tDist = 10 * 1.04;
+    g.lodWanted = true;
+    g.refreshLevel();
+    expect(g.level).toBe(5);
+    expect(g.crumbs.map((c: any) => c.name)).toContain('Thailand');
+    expect(g.crumbs.at(-1).name).toBe('Bangkok');
+    const synced: string[][] = [];
+    g.onSync = (ids: string[]) => synced.push(ids);
+    g.crumbSig = '';
+    g.refreshLevel();
+    expect(synced.at(-1)![0]).toBe('city:Bangkok');
+    g.zoomBy(1.5, true);
+    expect(g.snapT).toBeGreaterThan(0);
+    await step(40);
+    expect(g.snapT).toBeLessThanOrEqual(0);
+    expect(Math.abs(g.tDist - g.levelDist(5))).toBeLessThan(1e-6);
+    // the site block replaces the node model when close
+    g.cam.dist = g.tDist = g.levelDist(6);
+    g.updateNodes();
+    expect(g.nodes.find((n: any) => n.def.id === 'f1').site.visible).toBe(true);
+    expect(g.nodes.find((n: any) => n.def.id === 'f1').root.visible).toBe(false);
+    // tapping a country or node goes one level in
+    g.cam.dist = g.tDist = g.levelDist(1);
+    g.level = 1;
+    g.selectNode('f1');
+    expect(g.tw.to.dist).toBeCloseTo(g.levelDist(2), 5);
+    g.tw = null;
     g.setTheme('diorama');
     await step(5);
     expect(g.renderer.renders).toBeGreaterThan(50);

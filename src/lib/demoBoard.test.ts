@@ -38,6 +38,14 @@ class Fake {
   }
   setAttribute() {}
   setPointerCapture() {}
+  prepend() {}
+  insertBefore() {}
+  closest() {
+    return null;
+  }
+  scrollIntoView() {}
+  firstChild = null;
+  offsetWidth = 0;
   removeEventListener() {}
   getRootNode() {
     return { addEventListener() {}, removeEventListener() {} };

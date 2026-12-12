@@ -179,6 +179,12 @@ export class RouteLayer {
     this.place(0, 0.5);
   }
 
+  /** World and Continent levels show the main trunk routes only; closer levels show everything. */
+  setDetail(full: boolean) {
+    for (const so of this.segs) so.mesh.visible = full || so.seg.km >= 800;
+    this.hubMesh.visible = full;
+  }
+
   get vehicleCount() {
     return MODES.reduce((s, m) => s + this.vehicles[m].length, 0);
   }
@@ -210,7 +216,12 @@ export class RouteLayer {
         if (tan.lengthSq() < 1e-12) tan.set(0, 0, 1);
         tan.normalize();
         right.crossVectors(up, tan);
-        const s = size * Math.min(1, u / 0.04, (1 - u) / 0.04) * (mode === 'air' ? 0.9 : 1) + 1e-4;
+        const s =
+          size *
+            Math.min(1, u / 0.04, (1 - u) / 0.04) *
+            (mode === 'air' ? 0.9 : 1) *
+            (v.so.mesh.visible ? 1 : 0) +
+          1e-4;
         m.makeBasis(
           right.multiplyScalar(s),
           up.clone().multiplyScalar(s),

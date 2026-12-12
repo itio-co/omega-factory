@@ -1,6 +1,20 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { G, Hud, Stage, clamp01, easeOutBack, part, type Palette } from './core';
+import {
+  G,
+  Hud,
+  Stage,
+  clamp01,
+  easeOutBack,
+  fadeIn,
+  goWithFade,
+  pageUrl,
+  part,
+  type Palette,
+} from './core';
+import { TreeView } from './tree';
+import { demoTree } from './treeData';
+import type { TreeNode } from './hierarchy';
 import {
   CRATES,
   GATE_SPAN,
@@ -600,4 +614,58 @@ export function startBoard(container: HTMLElement) {
     stage.invalidate();
   };
   stage.fit(true);
+
+  // ---- Tree View: same hierarchy as the world map; board rows focus here, world rows open the map ----
+  fadeIn();
+  const sheetPick = stage.onPick;
+  const focusPart = (id: string) => {
+    const b = built.get(id);
+    if (!b) return;
+    const v = new THREE.Vector3();
+    b.group.getWorldPosition(v);
+    stage.focusOn(v.x, 0, v.z);
+    sheetPick({ type: 'machine', id });
+  };
+  const focusPlane = (id: string) => {
+    const s = sectionById(id);
+    if (!s) return;
+    const r = sectionRect(s);
+    const v = new THREE.Vector3((r.x0 + r.x1) / 2, 0, (r.z0 + r.z1) / 2);
+    root.localToWorld(v);
+    stage.focusOn(v.x, 0, v.z);
+    sheetPick({ type: 'plane', id });
+  };
+  const tree = new TreeView(
+    demoTree(),
+    (n: TreeNode) => {
+      if (n.kind === 'component') focusPart(n.ref!);
+      else if (n.kind === 'section') focusPlane(n.ref!);
+      else if (n.kind === 'factory' && n.ref === 'f1') {
+        sheetPick(null);
+        stage.fit(true);
+        tree.toggle(false);
+      } else {
+        const focus = n.kind === 'site' || n.kind === 'factory' ? 'site:' + n.ref : n.id;
+        goWithFade(pageUrl('world', { focus, from: 'board' }));
+      }
+    },
+    (open) => open && hud.close(),
+  );
+  hud.addTool('tree', 'Tree view', () => tree.toggle());
+  stage.onPick = (pick) => {
+    sheetPick(pick);
+    tree.setCurrent(
+      !pick
+        ? ['fac:f1']
+        : pick.type === 'machine'
+          ? ['cmp:' + pick.id]
+          : pick.type === 'plane'
+            ? ['sec:' + pick.id]
+            : ['fac:f1'],
+    );
+  };
+  const focus = new URLSearchParams(location.search).get('focus');
+  if (focus?.startsWith('cmp:')) focusPart(focus.slice(4));
+  else if (focus?.startsWith('sec:')) focusPlane(focus.slice(4));
+  tree.setCurrent(focus ? [focus] : ['fac:f1']);
 }

@@ -253,6 +253,23 @@ export class Stage {
     this.controls.maxDistance = this.fitSph.radius * this.zoomRange.max;
   }
 
+  private focusT = -1;
+  private focusFrom = new THREE.Vector3();
+  private focusTo = new THREE.Vector3();
+  /** Glide the orbit target to a board point (camera moves with it), keeping the zoom. */
+  focusOn(x: number, y: number, z: number) {
+    this.focusTo.set(x, y, z);
+    if (this.quality.reducedMotion) {
+      const d = this.focusTo.clone().sub(this.controls.target);
+      this.camera.position.add(d);
+      this.controls.target.copy(this.focusTo);
+      this.invalidate();
+      return;
+    }
+    this.focusFrom.copy(this.controls.target);
+    this.focusT = 0;
+    this.invalidate();
+  }
   /** Board extent in world units (width along x, depth along z) for camera fitting. */
   setExtent(w: number, d: number) {
     this.extent = { w, d };
@@ -404,6 +421,15 @@ export class Stage {
       }
       need = true;
     }
+    if (this.focusT >= 0) {
+      this.focusT = Math.min(1, this.focusT + dt / 0.6);
+      const k = easeInOutCubic(this.focusT);
+      const nt = this.focusFrom.clone().lerp(this.focusTo, k);
+      this.camera.position.add(nt.clone().sub(this.controls.target));
+      this.controls.target.copy(nt);
+      if (this.focusT >= 1) this.focusT = -1;
+      need = true;
+    }
     const idle = now - this.lastInput > 9000;
     this.controls.autoRotate =
       this.playing && idle && !this.quality.reducedMotion && this.introT < 0;
@@ -485,10 +511,48 @@ export interface HudHost {
   fit(animate: boolean): void;
   invalidate(): void;
 }
+/** URL of one of the demo pages, keeping theme/perf params and dropping focus state. */
+export function pageUrl(page: 'board' | 'world', extra: Record<string, string> = {}) {
+  const q = new URLSearchParams(location.search);
+  for (const k of ['focus', 'from', 'level']) q.delete(k);
+  for (const [k, v] of Object.entries(extra)) q.set(k, v);
+  const s = q.toString();
+  return './' + (page === 'board' ? 'index.html' : 'world.html') + (s ? '?' + s : '');
+}
+/** Fade the page out, then go to the url. The next page fades in when it sees ?from=. */
+export function goWithFade(url: string) {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduced) {
+    location.href = url;
+    return;
+  }
+  const f = document.createElement('div');
+  f.className = 'fade';
+  document.body.appendChild(f);
+  void f.offsetWidth;
+  f.classList.add('on');
+  setTimeout(() => (location.href = url), 360);
+}
+/** Fade in on arrival from another demo page. */
+export function fadeIn() {
+  if (!new URLSearchParams(location.search).has('from')) return;
+  const f = document.createElement('div');
+  f.className = 'fade on';
+  document.body.appendChild(f);
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      f.classList.remove('on');
+      setTimeout(() => f.remove(), 500);
+    }),
+  );
+}
+
+export type SheetAction = { icon: keyof typeof ICONS; label: string; run: () => void };
 export class Hud {
   onView: (v: 'physical' | 'logical') => void = () => {};
   onClose: () => void = () => {};
   private views: HTMLElement | null = null;
+  private top!: HTMLElement;
   private sheet: HTMLElement;
   private help: HTMLElement;
   private stats: HTMLElement;
@@ -530,6 +594,22 @@ export class Hud {
       ICONS.info +
       '</button></div>';
     document.body.appendChild(top);
+    this.top = top;
+    if (page === 'board' && new URLSearchParams(location.search).get('from') === 'world') {
+      const back = document.createElement('a');
+      back.className = 'back';
+      back.setAttribute('aria-label', 'Back to the site on the map');
+      back.innerHTML = ICONS.back;
+      back.href = pageUrl('world', {
+        focus: 'site:' + (new URLSearchParams(location.search).get('site') ?? 'f1'),
+        level: '6',
+      });
+      back.onclick = (e) => {
+        e.preventDefault();
+        goWithFade(back.href + (back.href.includes('?') ? '&' : '?') + 'from=board');
+      };
+      top.insertBefore(back, top.firstChild);
+    }
     this.playBtn = top.querySelector('[data-act=play]') as HTMLButtonElement;
     this.syncPlay();
     this.playBtn.onclick = () => {
@@ -594,12 +674,29 @@ export class Hud {
     this.playBtn.innerHTML = this.stage.playing ? ICONS.pause : ICONS.play;
     this.playBtn.setAttribute('aria-label', this.stage.playing ? 'Pause' : 'Play');
   }
+  /** Add an icon button at the start of the tool group. */
+  addTool(icon: keyof typeof ICONS, label: string, run: () => void) {
+    const b = document.createElement('button');
+    b.className = 'icon';
+    b.setAttribute('aria-label', label);
+    b.innerHTML = ICONS[icon];
+    b.onclick = run;
+    this.top.querySelector('.tools')!.prepend(b);
+    return b;
+  }
   setStats(items: [keyof typeof ICONS, string][]) {
     this.stats.innerHTML = items
       .map(([icon, text]) => '<span>' + ICONS[icon] + '<b>' + text + '</b></span>')
       .join('');
   }
-  open(title: string, tone: 'good' | 'warn' | 'idle', status: string, rows: SheetRow[], note = '') {
+  open(
+    title: string,
+    tone: 'good' | 'warn' | 'idle',
+    status: string,
+    rows: SheetRow[],
+    note = '',
+    actions: SheetAction[] = [],
+  ) {
     this.help.hidden = true;
     this.sheet.innerHTML =
       '<div class="grab"></div><header><strong></strong><em class="' +
@@ -619,6 +716,18 @@ export class Hud {
       dl.append(dt, dd);
     }
     if (note) (this.sheet.querySelector('p') as HTMLElement).textContent = note;
+    if (actions.length) {
+      const bar = document.createElement('div');
+      bar.className = 'acts';
+      for (const a of actions) {
+        const b = document.createElement('button');
+        b.innerHTML = ICONS[a.icon] + '<span></span>';
+        b.querySelector('span')!.textContent = a.label;
+        b.onclick = a.run;
+        bar.appendChild(b);
+      }
+      this.sheet.appendChild(bar);
+    }
     (this.sheet.querySelector('.close') as HTMLButtonElement).onclick = () => {
       this.close();
       this.onClose();

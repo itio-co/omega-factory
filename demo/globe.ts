@@ -7,11 +7,33 @@ import {
   detectQuality,
   easeInOutCubic,
   easeOutBack,
+  fadeIn,
+  goWithFade,
+  pageUrl,
   part,
   type HudHost,
+  type SheetAction,
 } from './core';
 import { RouteLayer } from './routeLayer';
-import { EDGE_ROUTES, MODE_NAME, HUBS, hubById } from './routes';
+import { SITE_UNITS, buildSite } from './siteLayer';
+import {
+  LEVELS,
+  MAX_ALT,
+  MIN_ALT,
+  altOf,
+  distOf,
+  levelAt,
+  levelIn,
+  nearestLevel,
+  snapAlt,
+  type LevelId,
+} from './levels';
+import { CONTINENT_CENTRE, findNode, pathTo, type TreeNode } from './hierarchy';
+import { demoTree } from './treeData';
+import { ICONS } from './icons';
+import { TreeView } from './tree';
+import { NODES, EDGES, type NodeDef, type EdgeDef } from './worldData';
+import { EDGE_ROUTES, MODE_NAME, HUBS, gcKm, hubById } from './routes';
 import { THEMES, loadThemeId, saveThemeId, type ThemeId } from './themes';
 import {
   bboxOf,
@@ -19,6 +41,7 @@ import {
   fillPolys,
   inPolys,
   lonLatToVec,
+  vecToLonLat,
   outlinePolys,
   polyCentre,
   type Country,
@@ -36,126 +59,25 @@ const LAND_R = R * 1.002;
 const LINE_R = R * 1.0045;
 const HL_R = R * 1.0035;
 const D2R = Math.PI / 180;
-
-type NodeDef = {
-  id: string;
-  type: 'factory' | 'supplier' | 'market';
-  name: string;
-  lon: number;
-  lat: number;
-  rows: [string, string][];
-  note: string;
+const CONTINENTS = [
+  'Africa',
+  'Antarctica',
+  'Asia',
+  'Europe',
+  'North America',
+  'Oceania',
+  'South America',
+];
+/** Site slab size on the map, in world units (the globe radius is 10). */
+const SITE_S = 0.04;
+/** Sites that have an enterable factory board in this demo. */
+const BOARD_SITES = new Set(['f1']);
+const smooth01 = (t: number) => {
+  const k = clamp01(t);
+  return k * k * (3 - 2 * k);
 };
-type EdgeDef = { from: string; to: string; res: 'ore' | 'ingot' | 'frame' | 'gear'; vol: number };
+type Crumb = { level: LevelId; id: string; name: string; lon: number; lat: number };
 
-// One data set drives both views: the same nodes and edges, placed by geography or by flow.
-const NODES: NodeDef[] = [
-  {
-    id: 'f1',
-    type: 'factory',
-    name: 'First Light',
-    lon: 100.5,
-    lat: 13.75,
-    rows: [
-      ['Level', '2'],
-      ['Things', '7'],
-    ],
-    note: 'Your main factory, in Bangkok. Open it to edit the board inside.',
-  },
-  {
-    id: 'f2',
-    type: 'factory',
-    name: 'Gearworks',
-    lon: 135.5,
-    lat: 34.7,
-    rows: [
-      ['Level', '1'],
-      ['Things', '4'],
-    ],
-    note: 'Second factory, in Osaka, fed by a transport link from First Light.',
-  },
-  {
-    id: 's1',
-    type: 'supplier',
-    name: 'Pilbara ore',
-    lon: 119.75,
-    lat: -23.35,
-    rows: [
-      ['Sells', 'Ore'],
-      ['Price', '2 CR'],
-    ],
-    note: 'Ore from Newman: rail to Port Hedland, a sea lane through the Lombok Strait, then trucks.',
-  },
-  {
-    id: 's2',
-    type: 'supplier',
-    name: 'Sishen ore',
-    lon: 23,
-    lat: -27.75,
-    rows: [
-      ['Sells', 'Ore'],
-      ['Price', '2 CR'],
-    ],
-    note: 'Ore from South Africa: rail to Saldanha, round the Cape of Good Hope and through Malacca.',
-  },
-  {
-    id: 'c1',
-    type: 'market',
-    name: 'Frame buyer',
-    lon: 4.5,
-    lat: 51.9,
-    rows: [
-      ['Buys', 'Frame'],
-      ['Pays', '110 CR'],
-    ],
-    note: 'Customer in Rotterdam.',
-  },
-  {
-    id: 'c2',
-    type: 'market',
-    name: 'Gear buyer',
-    lon: -118.2,
-    lat: 34.0,
-    rows: [
-      ['Buys', 'Gear'],
-      ['Pays', '48 CR'],
-    ],
-    note: 'Customer in Los Angeles.',
-  },
-  {
-    id: 'c3',
-    type: 'market',
-    name: 'Duisburg buyer',
-    lon: 6.76,
-    lat: 51.43,
-    rows: [
-      ['Buys', 'Frame'],
-      ['Pays', '104 CR'],
-    ],
-    note: 'Customer in Duisburg, reached by the China-Europe rail corridor.',
-  },
-  {
-    id: 'c4',
-    type: 'market',
-    name: 'Harbour buyer',
-    lon: -74.1,
-    lat: 40.8,
-    rows: [
-      ['Buys', 'Gear'],
-      ['Pays', '52 CR'],
-    ],
-    note: 'Customer in New York harbour, by sea through the Panama Canal.',
-  },
-];
-const EDGES: EdgeDef[] = [
-  { from: 's1', to: 'f1', res: 'ore', vol: 24 },
-  { from: 's2', to: 'f1', res: 'ore', vol: 16 },
-  { from: 'f1', to: 'c1', res: 'frame', vol: 18 },
-  { from: 'f1', to: 'f2', res: 'ingot', vol: 12 },
-  { from: 'f2', to: 'c2', res: 'gear', vol: 9 },
-  { from: 'f1', to: 'c3', res: 'frame', vol: 8 },
-  { from: 'f2', to: 'c4', res: 'gear', vol: 7 },
-];
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 /** Flow depth of each node (suppliers 0), used by the logical layout. */
@@ -236,6 +158,7 @@ type NodeObj = {
   pop: number;
   country: string;
   label: HTMLElement;
+  site: THREE.Group;
 };
 type EdgeObj = {
   def: EdgeDef;
@@ -296,6 +219,16 @@ class Globe implements HudHost {
   private edgePick: THREE.Object3D[] = [];
   private routes!: RouteLayer;
   private selSeg = 0;
+  private level: LevelId = 1;
+  private badges: { el: HTMLElement; key: string; ids: string[]; pos: THREE.Vector3 }[] = [];
+  private crumbEl: HTMLElement;
+  private crumbSig = '';
+  private crumbs: Crumb[] = [];
+  private snapT = 0;
+  private nPtr = 0;
+  /** Tree View sync: candidate row ids, deepest first. */
+  onSync: (ids: string[]) => void = () => {};
+  tree: TreeNode = demoTree();
   private logPos = new Map<string, THREE.Vector3>();
   private portrait = false;
   private mode: 'physical' | 'logical' = 'physical';
@@ -350,6 +283,10 @@ class Globe implements HudHost {
     this.labelLayer = document.createElement('div');
     this.labelLayer.className = 'labels';
     container.appendChild(this.labelLayer);
+    this.crumbEl = document.createElement('nav');
+    this.crumbEl.className = 'crumbs';
+    this.crumbEl.setAttribute('aria-label', 'Zoom level');
+    container.appendChild(this.crumbEl);
 
     this.scene.add(this.hemi, this.sun, this.globeGroup, this.net);
     this.globeGroup.add(this.regionGroup);
@@ -668,6 +605,19 @@ class Globe implements HudHost {
       this.labelLayer.appendChild(label);
       this.net.add(root);
       this.pickables.push(root);
+      const site = new THREE.Group();
+      site.add(buildSite(def.type, this.palette));
+      site.position.copy(phys);
+      site.quaternion
+        .copy(normalQ)
+        .multiply(
+          new THREE.Quaternion().setFromAxisAngle(
+            new THREE.Vector3(0, 1, 0),
+            this.portBearing(def, phys, normalQ),
+          ),
+        );
+      site.visible = false;
+      this.net.add(site);
       this.nodes.push({
         def,
         root,
@@ -676,6 +626,7 @@ class Globe implements HudHost {
         pop: this.quality.reducedMotion ? 1 : -0.6 - i * 0.12,
         country: '',
         label,
+        site,
       });
     });
     for (const def of EDGES) {
@@ -702,6 +653,7 @@ class Globe implements HudHost {
       }
       this.edges.push({ def, mesh, curve: new THREE.QuadraticBezierCurve3(), len: 1, packets });
     }
+    this.buildBadges();
     this.routes = new RouteLayer(this.palette, R);
     this.net.add(this.routes.group);
     this.logPos = logicalLayout(NODES, EDGES, this.portrait);
@@ -723,7 +675,9 @@ class Globe implements HudHost {
     return clamp01((this.cam.dist / R - 1 - 0.05) / 1.2);
   }
   private nodeScale() {
-    const phys = 0.16 + 0.55 * this.zoomK();
+    const altU = Math.max(0, this.cam.dist - R);
+    const low = THREE.MathUtils.lerp(0.04, 1, smooth01((altU - 0.15) / 1.05));
+    const phys = (0.16 + 0.55 * this.zoomK()) * low;
     return THREE.MathUtils.lerp(phys, 1.9, this.b);
   }
   private posOf(n: NodeObj, out = new THREE.Vector3()) {
@@ -737,7 +691,20 @@ class Globe implements HudHost {
       this.posOf(n, n.root.position);
       n.root.quaternion.copy(n.normalQ).slerp(idq, this.b);
       n.root.scale.setScalar(Math.max(0.001, easeOutBack(k) * s0));
-      n.root.visible = k > 0;
+      n.root.visible = k > 0 && (this.b > 0.5 || this.cam.dist - R > 0.45);
+    }
+    this.updateSites();
+  }
+  /** The 3D site block replaces the node model when the camera is close. */
+  private updateSites() {
+    const altU = this.cam.dist - R;
+    const on = this.mode === 'physical' && this.b < 0.01 && altU < 1.0;
+    const dir = lonLatToVec(this.cam.lon, this.cam.lat, 1);
+    const k = clamp01((1.0 - altU) / 0.4);
+    for (const n of this.nodes) {
+      const near = on && n.pop > 0.5 && n.phys.clone().normalize().dot(dir) > 0.9;
+      n.site.visible = near;
+      if (near) n.site.scale.setScalar(Math.max(1e-4, (SITE_S / SITE_UNITS) * k));
     }
   }
   private nodeById(id: string) {
@@ -789,10 +756,264 @@ class Globe implements HudHost {
     }
   }
 
+  // ---------- zoom levels ----------
+  /** Camera distance at which a level settles (the site level backs off a little on a portrait phone). */
+  private levelDist(l: LevelId) {
+    return distOf(snapAlt(l) * (l === 6 && this.portrait ? 1.7 : 1), R);
+  }
+  private zoomToward(lon: number, lat: number, level: LevelId, dur = 0.8) {
+    if (this.mode !== 'physical') return;
+    this.flyTo({ lon, lat, dist: this.levelDist(level) }, dur);
+  }
+  private snapNow() {
+    if (this.mode !== 'physical' || this.b > 0.01) return;
+    const target = this.levelDist(nearestLevel(altOf(this.tDist, R)));
+    if (Math.abs(target - this.tDist) < 1e-4) return;
+    this.tDist = target;
+    this.camDirty = true;
+    this.lodWanted = true;
+    this.invalidate();
+  }
+  /** Direction on the globe from a site towards its nearest port, so the road and rail spurs point at it. */
+  private portBearing(def: NodeDef, phys: THREE.Vector3, q: THREE.Quaternion) {
+    let best: [number, number] | null = null;
+    let bd = Infinity;
+    for (const h of HUBS) {
+      if (h.type !== 'port') continue;
+      const d = gcKm([def.lon, def.lat], [h.lon, h.lat]);
+      if (d < bd) ((bd = d), (best = [h.lon, h.lat]));
+    }
+    if (!best) return 0;
+    const t = lonLatToVec(best[0], best[1], R * 1.004).sub(phys);
+    const n = phys.clone().normalize();
+    t.addScaledVector(n, -t.dot(n));
+    const x = new THREE.Vector3(1, 0, 0).applyQuaternion(q),
+      z = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+    return Math.atan2(t.dot(x), t.dot(z));
+  }
+  private buildBadges() {
+    const mk = (key: string, ids: string[], label: number, onClick: () => void) => {
+      const el = document.createElement('button');
+      el.className = 'badge';
+      el.textContent = String(label);
+      el.setAttribute('aria-label', 'Zoom in');
+      el.addEventListener('click', onClick);
+      this.labelLayer.appendChild(el);
+      const pos = new THREE.Vector3();
+      for (const id of ids)
+        pos.add(
+          lonLatToVec(NODES.find((n) => n.id === id)!.lon, NODES.find((n) => n.id === id)!.lat, 1),
+        );
+      pos.normalize().multiplyScalar(R * 1.02);
+      this.badges.push({ el, key, ids, pos });
+    };
+    const groups = new Map<string, string[]>();
+    for (const n of NODES) {
+      for (const key of ['cont:' + n.place.continent, 'country:' + n.place.cc]) {
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key)!.push(n.id);
+      }
+    }
+    for (const [key, ids] of groups)
+      mk(key, ids, ids.length, () => {
+        const b = this.badges.find((x) => x.key === key)!;
+        const [lon, lat] = vecToLonLat(b.pos);
+        this.zoomToward(lon, lat, levelIn(this.level));
+      });
+  }
+  private refreshLevel() {
+    const physical = this.mode === 'physical' && this.b < 0.5;
+    const L: LevelId = physical ? levelAt(altOf(this.cam.dist, R)) : 1;
+    if (L !== this.level) {
+      this.level = L;
+      this.routes.setDetail(L >= 3);
+    }
+    this.updateCrumbs(physical);
+  }
+  /** World > Continent > Country > Region > City > Site, as far as the camera centre resolves. */
+  private updateCrumbs(physical: boolean) {
+    const crumbs: Crumb[] = [
+      {
+        level: 1,
+        id: 'world',
+        name: 'World',
+        lon: this.initialView().lon,
+        lat: this.initialView().lat,
+      },
+    ];
+    const cands: string[] = [];
+    if (physical && this.level >= 2) {
+      const { lon, lat } = this.cam;
+      const c = this.countryAt(lon, lat);
+      if (c) {
+        const cont = CONTINENTS[c.continent] ?? 'Asia';
+        const cc = CONTINENT_CENTRE[cont] ?? [lon, lat];
+        crumbs.push({ level: 2, id: 'cont:' + cont, name: cont, lon: cc[0], lat: cc[1] });
+        if (this.level >= 3) {
+          const [clon, clat] = polyCentre(c.polys, c.bbox);
+          crumbs.push({ level: 3, id: 'country:' + c.a, name: c.n, lon: clon, lat: clat });
+        }
+        // nearest site decides the city and site crumbs
+        const dir = lonLatToVec(lon, lat, 1);
+        let near: NodeObj | null = null;
+        let bd = Infinity;
+        for (const n of this.nodes) {
+          const d = Math.acos(Math.min(1, n.phys.clone().normalize().dot(dir)));
+          if (d < bd) ((bd = d), (near = n));
+        }
+        const reg = this.level >= 4 && this.regionsOn ? this.regionAt(c.a, lon, lat) : null;
+        const nearCity = near && this.level >= 5 && bd < 0.03 ? near : null;
+        const nearSite = near && this.level >= 6 && bd < 0.012 ? near : null;
+        const nearPlace =
+          near && this.level >= 4 && bd < 0.06 && near.def.place.cc === c.a
+            ? near.def.place.region
+            : null;
+        if (this.level >= 4) {
+          const rn = nearPlace ?? reg?.n;
+          if (rn)
+            crumbs.push({
+              level: 4,
+              id: 'region:' + c.a + ':' + rn,
+              name: rn,
+              lon: reg?.centre[0] ?? lon,
+              lat: reg?.centre[1] ?? lat,
+            });
+        }
+        if (nearCity)
+          crumbs.push({
+            level: 5,
+            id: 'city:' + nearCity.def.place.city,
+            name: nearCity.def.place.city,
+            lon: nearCity.def.lon,
+            lat: nearCity.def.lat,
+          });
+        if (nearSite)
+          crumbs.push({
+            level: 6,
+            id: 'site:' + nearSite.def.id,
+            name: nearSite.def.name,
+            lon: nearSite.def.lon,
+            lat: nearSite.def.lat,
+          });
+      }
+    }
+    const sig = physical + '|' + this.level + '|' + crumbs.map((x) => x.id).join('>');
+    if (sig === this.crumbSig) return;
+    this.crumbSig = sig;
+    this.crumbs = crumbs;
+    this.crumbEl.hidden = !physical;
+    this.crumbEl.innerHTML = '';
+    crumbs.forEach((cr, i) => {
+      const b = document.createElement('button');
+      b.className = i === crumbs.length - 1 ? 'on' : '';
+      if (i === 0) {
+        b.innerHTML = ICONS.globe;
+        b.setAttribute('aria-label', 'World');
+      } else b.textContent = cr.name;
+      b.addEventListener('click', () => this.zoomToward(cr.lon, cr.lat, cr.level));
+      this.crumbEl.appendChild(b);
+    });
+    for (const cr of [...crumbs].reverse()) cands.push(cr.id);
+    if (physical) this.onSync(cands);
+  }
+  private nodeActions(id: string): SheetAction[] {
+    return BOARD_SITES.has(id)
+      ? [{ icon: 'enter', label: 'Open board', run: () => this.enterBoard(id) }]
+      : [];
+  }
+  /** Dive into the factory board: fade out, then the board page opens with a back control to this site. */
+  enterBoard(id: string) {
+    goWithFade(pageUrl('board', { from: 'world', site: id }));
+  }
+  /** Nearest site in screen space, so a small site block is easy to tap. */
+  private nodeHit(cx: number, cy: number, w: number, h: number) {
+    const v = new THREE.Vector3(),
+      cd = this.camera.position.clone().normalize();
+    let best: string | null = null;
+    let bd = this.quality.touch ? 30 : 18;
+    for (const n of this.nodes) {
+      if (!n.root.visible && !n.site.visible) continue;
+      if (n.phys.clone().normalize().dot(cd) < R / this.cam.dist + 0.02) continue;
+      v.copy(n.phys).project(this.camera);
+      if (v.z >= 1) continue;
+      const d = Math.hypot((v.x * 0.5 + 0.5) * w - cx, (-v.y * 0.5 + 0.5) * h - cy);
+      if (d < bd) ((bd = d), (best = n.def.id));
+    }
+    return best;
+  }
+  /** Open the page already at a row (for example coming back from the board). */
+  focusAfterLoad(n: TreeNode) {
+    this.intro = false;
+    const go = () => {
+      if (!this.countries.length) return void setTimeout(go, 50);
+      const n0 = n.kind === 'factory' ? (findNode(this.tree, 'site:' + n.ref) ?? n) : n;
+      const site = this.nodes.find((x) => x.def.id === n0.ref);
+      if (site && n0.kind === 'site') {
+        this.cam = { lon: site.def.lon, lat: site.def.lat, dist: this.levelDist(6) };
+        this.tDist = this.cam.dist;
+        this.camDirty = true;
+        this.lodWanted = true;
+      }
+      this.goTo(n0, true);
+    };
+    go();
+  }
+  /** Tree View and URL: fly to a row of the shared hierarchy at its zoom level. */
+  goTo(n: TreeNode, instant = false) {
+    const dur = instant ? 0 : 0.9;
+    if (this.mode !== 'physical') {
+      if (n.kind === 'site' || n.kind === 'factory') this.selectNode(n.ref!, { noZoom: true });
+      return;
+    }
+    switch (n.kind) {
+      case 'world':
+        this.select(null);
+        this.flyTo(this.initialView(), dur);
+        break;
+      case 'site':
+      case 'factory':
+        this.selectNode(n.ref!, { level: 6, noZoom: false, instant });
+        break;
+      case 'continent':
+      case 'country':
+      case 'region':
+      case 'city': {
+        this.select(null);
+        let lon = n.lon ?? 0,
+          lat = n.lat ?? 0;
+        if (n.kind === 'country') {
+          const c = this.countries.find((x) => x.a === n.ref);
+          if (c) [lon, lat] = polyCentre(c.polys, c.bbox);
+        }
+        this.zoomToward(lon, lat, n.level!, dur);
+        break;
+      }
+      case 'route':
+      case 'leg': {
+        const so = this.routes.segs.find((s) => s.edge === n.ref && s.idx === (n.seg ?? 0));
+        if (!so) break;
+        const m = so.pts[Math.floor(so.pts.length / 2)];
+        const [lon, lat] = vecToLonLat(m);
+        this.selectEdge(n.ref!, n.seg ?? 0);
+        this.zoomToward(lon, lat, so.seg.km > 1500 ? 2 : 4, dur);
+        break;
+      }
+      case 'hub': {
+        const h = HUBS.find((x) => x.id === n.ref);
+        if (!h) break;
+        this.selectHub(h.id);
+        this.zoomToward(h.lon, h.lat, 4, dur);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
   // ---------- camera ----------
   private limits() {
     return this.mode === 'physical'
-      ? { min: R * 1.05, max: R * 3.8 }
+      ? { min: distOf(MIN_ALT, R), max: distOf(MAX_ALT, R) }
       : { min: 14, max: this.logicalFit() * 1.5 };
   }
   private logicalFit() {
@@ -821,7 +1042,7 @@ class Globe implements HudHost {
     this.camera.up.set(0, 1, 0);
     this.camera.lookAt(0, 0, 0);
     const surface = THREE.MathUtils.lerp(R, 0, this.b);
-    this.camera.near = Math.max(0.02, Math.min(4, (c.dist - surface) * 0.2));
+    this.camera.near = Math.max(0.004, Math.min(4, (c.dist - surface) * 0.2));
     this.camera.far = c.dist + R * 2 + 60;
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
@@ -938,6 +1159,7 @@ class Globe implements HudHost {
     el.addEventListener('pointerdown', (e) => {
       el.setPointerCapture(e.pointerId);
       ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      this.nPtr = ptrs.size;
       if (ptrs.size === 1) {
         down = { x: e.clientX, y: e.clientY, t: performance.now() };
         last = { x: e.clientX, y: e.clientY, t: performance.now() };
@@ -981,6 +1203,7 @@ class Globe implements HudHost {
     });
     const end = (e: PointerEvent) => {
       ptrs.delete(e.pointerId);
+      this.nPtr = ptrs.size;
       if (ptrs.size === 0) {
         this.dragging = false;
         if (performance.now() - last.t > 90) this.vLon = this.vLat = 0;
@@ -1013,6 +1236,7 @@ class Globe implements HudHost {
     const alt = this.tDist - base;
     const next = Math.max(min, Math.min(max, base + alt * factor));
     this.tDist = next;
+    this.snapT = 0.28;
     if (instant) this.cam.dist = next;
     this.camDirty = true;
     this.lodWanted = true;
@@ -1044,6 +1268,10 @@ class Globe implements HudHost {
       if (pick.kind === 'node') this.selectNode(pick.id);
       else this.selectEdge(pick.id, 0);
       return;
+    }
+    if (onGlobe) {
+      const id = this.nodeHit(cx - rect.left, cy - rect.top, rect.width, rect.height);
+      if (id) return this.selectNode(id);
     }
     const rh = onGlobe
       ? this.routes.hit(
@@ -1080,7 +1308,20 @@ class Globe implements HudHost {
     if (!s) this.hud?.close();
     this.invalidate();
   }
-  private selectNode(id: string) {
+  private selectNode(
+    id: string,
+    opts: { level?: LevelId; noZoom?: boolean; instant?: boolean } = {},
+  ) {
+    if (
+      this.mode === 'physical' &&
+      this.level >= 6 &&
+      BOARD_SITES.has(id) &&
+      !opts.noZoom &&
+      opts.level === undefined
+    ) {
+      this.enterBoard(id);
+      return;
+    }
     const n = this.nodeById(id);
     this.select({ kind: 'node', id });
     this.ring.visible = true;
@@ -1097,9 +1338,15 @@ class Globe implements HudHost {
       n.def.type === 'factory' ? 'In service' : 'Open',
       rows,
       n.def.note,
+      this.nodeActions(id),
     );
-    if (this.mode === 'physical')
-      this.flyTo({ lon: n.def.lon, lat: n.def.lat, dist: Math.min(this.tDist, R * 2.3) }, 0.8);
+    if (this.mode === 'physical' && !opts.noZoom)
+      this.zoomToward(
+        n.def.lon,
+        n.def.lat,
+        opts.level ?? levelIn(this.level),
+        opts.instant ? 0 : 0.8,
+      );
   }
   private selectEdge(key: string, segIdx: number) {
     const [from, to] = key.split('-');
@@ -1172,6 +1419,7 @@ class Globe implements HudHost {
       if (reg.t) rows.unshift(['Local', reg.t]);
       if (here.length) rows.push(['Sites', here.join(', ')]);
       this.hud.open(reg.n, 'idle', 'Region', rows);
+      this.zoomToward(reg.centre[0], reg.centre[1], levelIn(this.level));
     } else {
       const rows: [string, string][] = [];
       if (c.regionCount > 1) rows.push(['Regions', String(c.regionCount)]);
@@ -1183,6 +1431,8 @@ class Globe implements HudHost {
         rows,
         c.regionCount > 1 ? 'Zoom in to see its regions.' : '',
       );
+      const [clon, clat] = polyCentre(c.polys, c.bbox);
+      this.zoomToward(clon, clat, levelIn(this.level));
     }
   }
 
@@ -1230,6 +1480,10 @@ class Globe implements HudHost {
         this.flyTo({ lon: 100.5, lat: 15, dist: 27 }, 1.8);
       }
     }
+    if (this.snapT > 0 && this.nPtr === 0 && !this.tw) {
+      this.snapT -= dt;
+      if (this.snapT <= 0) this.snapNow();
+    }
     if (this.update(dt)) need = true;
     let popping = false;
     for (const n of this.nodes) {
@@ -1246,12 +1500,16 @@ class Globe implements HudHost {
     if (this.lodWanted && now - this.lodAt > 160 && this.countries.length) {
       this.lodAt = now;
       this.lodWanted = false;
+      this.refreshLevel();
       this.updateLod();
       need = true;
     }
     if (this.playing && !this.quality.reducedMotion) need = true;
     if (!need && !this.camDirty) return;
-    if (this.camDirty) this.applyCamera();
+    if (this.camDirty) {
+      this.applyCamera();
+      this.updateSites();
+    }
     this.placePackets(dt);
     const pulse = 1 + 0.06 * Math.sin(now / 280);
     this.ring.scale.setScalar(this.nodeScale() * pulse * 1.0);
@@ -1271,15 +1529,21 @@ class Globe implements HudHost {
     const v = new THREE.Vector3(),
       up = new THREE.Vector3(),
       cd = this.camera.position.clone().normalize();
+    const physical = this.mode === 'physical' && this.b < 0.5;
     for (const n of this.nodes) {
+      const onSite = n.site.visible;
       up.set(0, 1, 0).applyQuaternion(n.root.quaternion);
-      v.copy(n.root.position).addScaledVector(up, 1.7 * n.root.scale.x);
+      v.copy(n.root.position).addScaledVector(up, onSite ? SITE_S * 0.9 : 1.7 * n.root.scale.x);
       const facing =
         this.b > 0.5
           ? true
           : n.root.position.clone().normalize().dot(cd) > R / this.cam.dist + 0.02;
       v.project(this.camera);
-      const show = v.z < 1 && facing && n.root.visible && n.root.scale.x > 0.05;
+      const show =
+        v.z < 1 &&
+        facing &&
+        (onSite || (n.root.visible && n.root.scale.x > 0.05)) &&
+        (this.b > 0.5 || this.level >= 3 || this.sel?.id === n.def.id);
       n.label.style.opacity = show ? '1' : '0';
       n.label.style.pointerEvents = show ? 'auto' : 'none';
       n.label.style.transform =
@@ -1288,6 +1552,21 @@ class Globe implements HudHost {
         'px,' +
         ((-v.y * 0.5 + 0.5) * this.h).toFixed(1) +
         'px) translate(-50%, -100%)';
+    }
+    // Cluster badges: counts per continent (World) or country (Continent).
+    for (const b of this.badges) {
+      const want = physical && (b.key.startsWith('cont:') ? this.level === 1 : this.level === 2);
+      v.copy(b.pos).project(this.camera);
+      const facing = b.pos.clone().normalize().dot(cd) > R / this.cam.dist + 0.02;
+      const show = want && facing && v.z < 1;
+      b.el.style.opacity = show ? '1' : '0';
+      b.el.style.pointerEvents = show ? 'auto' : 'none';
+      b.el.style.transform =
+        'translate(' +
+        ((v.x * 0.5 + 0.5) * this.w).toFixed(1) +
+        'px,' +
+        ((-v.y * 0.5 + 0.5) * this.h).toFixed(1) +
+        'px) translate(-50%, -50%)';
     }
   }
   private perfReadout() {
@@ -1318,7 +1597,9 @@ export function startGlobe(container: HTMLElement) {
   if (!g) return null;
   const hud = new Hud(g, 'world', [
     'Tap a country, region, site or route for details',
-    'Drag to turn · pinch to zoom down to regions',
+    'Pinch to zoom: world, continent, country, region, city, site; it settles on a level',
+    'Tap a place to zoom in one level; at a site, open its factory board',
+    'Tree icon lists everything; tap a row to fly there',
     'Globe icon: real places · network icon: flow layout',
   ]);
   g.hud = hud;
@@ -1331,6 +1612,20 @@ export function startGlobe(container: HTMLElement) {
   hud.addViews('physical');
   hud.onView = (v) => g.setView(v);
   hud.onClose = () => g.select(null);
+  fadeIn();
+  const tree = new TreeView(
+    g.tree,
+    (n) =>
+      n.kind === 'component' || n.kind === 'section'
+        ? goWithFade(pageUrl('board', { from: 'world', site: 'f1', focus: n.id }))
+        : g.goTo(n),
+    (open) => open && hud.close(),
+  );
+  hud.addTool('tree', 'Tree view', () => tree.toggle());
+  g.onSync = (ids) => tree.setCurrent(ids);
+  const focus = new URLSearchParams(location.search).get('focus');
+  const fnode = focus ? findNode(g.tree, focus) : null;
+  if (fnode) g.focusAfterLoad(fnode);
   if (initial === 'logical') {
     hud.setView('logical');
     g.setView('logical');
