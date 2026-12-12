@@ -194,6 +194,32 @@ Credit: Teruki Obara (テルえもん), https://note.com/teruemon/n/nac991098834
 - **Parameter sweeps** over a scenario field (for example workers 4 to 10) and **CSV export** of results.
 - **Gaps in their tools that our model already covers:** travel time (paths and distances), branching (fan-in/fan-out nodes), breaks (calendar and Space-Time model). **Changeovers** are a future setup cost on a station (time and cost per product switch), not modelled yet.
 
+## Movers vs routes
+
+When time is sped up, a forklift (or a ship, truck, train or plane) would look like it is everywhere at once. The user prefers the route (t137u, t138u).
+
+- **Default rendering is the route.** Every mover (forklifts, trucks, AGVs, people, conveyor packets, cargo ships, trains, planes, globe shipments) is drawn by default as its route: a path line with direction arrows. Line thickness is trips or items per time, colour is utilisation or congestion, and intersections, ports and chokepoints that bottleneck are highlighted.
+- **Individual movers only when it reads well.** They render only in the Physical view, at deep zoom, and when time is slow enough that a mover travels at most `MOVER_MAX_FRACTION` (0.05) of its route per frame. Crossing the threshold fades the movers out and only routes remain (opacity fades between 60% and 100% of the limit).
+- **Coarse time levels** (shift, day, month, year): routes plus average numbers, no movers.
+- **All transport modes** follow the rule, on the globe (shipping lanes, roads, rail, air) and in the Place View and Floor Plan (paths, belts).
+- **Data:** routes come from YAML paths (`factory.paths`, world routes and links). Movers are samples generated from the rate with a seeded RNG, per the statistical-lots rule; they are never stored.
+
+### Position on demand
+
+A transporter's position at any instant is computable, so no per-vehicle state is stored: `pos(t) = f(route, departure time, speed profile, seeded noise)` (`distanceAt`, `posAt` in `movers.ts`), evaluated lazily when zoomed in, slowed down, or when the user inspects or clicks a mover. Otherwise routes are rendered. **The engine (Logic) knows the true `pos(t)`.** In-game actors learn it only through Information messages (tracking pings with latency and loss), so the Logic / Information boundary (decision 54) holds for positions too: the UI is a projection of engine state, the WMS sees pings.
+
+### A route is a rate
+
+A route is a **rate with aggregated units**. The in-transit stock on a route is rate × transit time (Little's law), and unit counts are conserved across nodes and routes (`inTransit`). Per-vehicle positions are only a derived view of that rate.
+
+## Warehouse views (WareTrack reference)
+
+Reference: Reddit r/TopologyAI, "Opus 5.5 built a 3D warehouse app that looks like a game" (WareTrack).
+
+- **The 3D view is just another view over the same data model** (sites, trucks, docks, inventory, shipments); changing the look does not change the structure. This matches views as projections of one model.
+- **Click any object for a live status inspector,** in all views (World map, Place View, Floor Plan).
+- **Warehouse KPIs, as what the in-game WMS knows:** stock levels, shipment timeline, dock availability, truck and forklift status, on-time delivery, across several sites. Because these are what the WMS _knows_, they are built from Information that reached it (tracking messages), not from engine truth, and belong to the slice 6 "view through the IS".
+
 ## Open questions
 
 - Time step: fixed tick per time level vs event-driven for messages.

@@ -86,3 +86,17 @@ test('switch to the World map; chips, time bar and Tree groupings are shared', a
   await expect(scene).toHaveAttribute('data-mode', 'world');
   expect(errors).toEqual([]);
 });
+
+test('movers show only at slow time; routes remain otherwise', async ({ page }) => {
+  const errors = await enter(page, { factory3d: true });
+  const scene = page.getByTestId('factory3d');
+  await expect(scene).toHaveAttribute('data-mode', 'floor', SLOW);
+  await expect(scene.locator('canvas')).toBeVisible(SLOW);
+  // Default time level is the day: routes only.
+  await expect(scene).toHaveAttribute('data-movers', 'off');
+  await page.getByTitle('Second', { exact: true }).click();
+  await expect(scene).toHaveAttribute('data-movers', 'on');
+  await page.getByTitle('Day', { exact: true }).click();
+  await expect(scene).toHaveAttribute('data-movers', 'off');
+  expect(errors).toEqual([]);
+});
