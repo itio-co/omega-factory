@@ -79,7 +79,7 @@ export class Palette {
 }
 
 const geos = new Map<string, THREE.BufferGeometry>();
-function cached(key: string, make: () => THREE.BufferGeometry) {
+export function cached(key: string, make: () => THREE.BufferGeometry) {
   let g = geos.get(key);
   if (!g) geos.set(key, (g = make()));
   return g;
@@ -357,15 +357,17 @@ export class Stage {
   private bindPicking() {
     const el = this.renderer.domElement;
     const ray = new THREE.Raycaster();
-    let down: { x: number; y: number; t: number } | null = null;
+    let down: { x: number; y: number; t: number; f: number } | null = null;
     el.addEventListener('pointerdown', (e) => {
-      down = { x: e.clientX, y: e.clientY, t: performance.now() };
+      down = { x: e.clientX, y: e.clientY, t: e.timeStamp, f: this.renders };
       this.lastInput = performance.now();
     });
     el.addEventListener('pointerup', (e) => {
       if (!down) return;
       const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
-      const quick = performance.now() - down.t < 600;
+      // A tap is short in time, or spans at most two frames: on a loaded device (CI, a slow phone) one
+      // software-rendered frame can take longer than the whole tap, and the press must not become a hold.
+      const quick = e.timeStamp - down.t < 600 || this.renders - down.f <= 2;
       down = null;
       if (moved > 8 || !quick) return;
       const rect = el.getBoundingClientRect();

@@ -101,15 +101,20 @@ class ScopeState {
     for (const r of roots) flow[r] = !scope.kinds?.length || scope.kinds.includes(r);
     setShared({ system: scope.system ?? shared.system, flow });
   }
+  /** Bumped by every select(): a slower, older select() (a pack fetch, a lazy import) must not apply after a newer one. */
+  private selGen = 0;
   async select(id: string) {
+    const my = ++this.selGen;
     const want = this.all.find((s) => s.id === id);
-    await this.usePack(want?.pack ?? '');
+    await this.usePack(want?.pack ?? '', my);
+    if (my !== this.selGen) return;
     this.scenarioId = id;
     this.edits = loadEdits(id);
     this.selected = '';
     this.ignoreOverrides = false;
     setNavLock(want?.kind === 'game');
     await this.applyLayout();
+    if (my !== this.selGen) return;
     this.modelRev++;
     const sc = this.all.find((s) => s.id === id);
     if (!sc) return this.set({ ...EMPTY_SCOPE });
@@ -249,7 +254,7 @@ class ScopeState {
     await this.changed();
   }
   /** Load a pack on top of the bundled model ('' = back to the bundled model). */
-  private async usePack(pack: string) {
+  private async usePack(pack: string, my = this.selGen) {
     if (pack === this.loadedPack) return;
     this.packError = '';
     try {
@@ -266,12 +271,14 @@ class ScopeState {
       }
       const r = loadModel(sources);
       if (!r.model) throw new Error(r.issues.map((i) => i.msg).join('; '));
-      setActive(r.model);
       const [lay, wd, rt] = await Promise.all([
         import('./scene/layout'),
         import('./scene/worldData'),
         import('./scene/routes'),
       ]);
+      // A newer select() is loading another pack: this one must not become the active model.
+      if (my !== this.selGen) return;
+      setActive(r.model);
       lay.setFactoryLayout(r.model.layout);
       wd.setWorld(r.model);
       rt.setWorldRoutes(r.model.world);

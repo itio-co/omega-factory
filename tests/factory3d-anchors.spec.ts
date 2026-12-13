@@ -70,11 +70,15 @@ test('ports on stations; a belt with two anchors: draw, move, remove, save and r
   await expect(page.getByTestId('palette-belt')).toBeVisible();
   await page.waitForTimeout(800);
   const bar = page.getByTestId('ghost-bar');
+  // The ghost state, not the bar (drawn a frame later): a second tap on a selected belt edits it.
+  const picked = () =>
+    f3d<{ replace: string | null } | null>('beltGhost').then((g) => g?.replace ?? null);
   await expect(async () => {
-    if (await bar.isVisible()) return;
+    if ((await picked()) === 'cable>circuit') return;
     await tap(await f3d<Pt>('beltPick', 'cable>circuit'));
-    await expect(bar).toBeVisible({ timeout: 1500 });
-  }).toPass({ timeout: 15000 });
+    await expect.poll(picked, { timeout: 3000 }).toBe('cable>circuit');
+  }).toPass({ timeout: 30000 });
+  await expect(bar).toBeVisible();
   await page.getByTestId('ghost-remove').dispatchEvent('click');
   await expect.poll(() => f3d<string[]>('belts')).not.toContain('cable>circuit');
 
@@ -117,11 +121,13 @@ test('ports on stations; a belt with two anchors: draw, move, remove, save and r
   await expect(page.getByTestId('belt-rate-cable-circuit')).toHaveText('720/min');
 
   // Edit it: drag the first anchor one cell south, tap the second to remove it, Accept.
+  // The ghost state, not the bar (drawn a frame later): a second tap on a selected belt edits it.
   await expect(async () => {
-    if (await bar.isVisible()) return;
+    if ((await picked()) === 'cable>circuit') return;
     await tap(await f3d<Pt>('beltPick', 'cable>circuit'));
-    await expect(bar).toBeVisible({ timeout: 1500 });
-  }).toPass({ timeout: 15000 });
+    await expect.poll(picked, { timeout: 3000 }).toBe('cable>circuit');
+  }).toPass({ timeout: 30000 });
+  await expect(bar).toBeVisible();
   await drag(await at(2, 3), await at(2, 4));
   await tap(await at(0, -4));
   await expect
