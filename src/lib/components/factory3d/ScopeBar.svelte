@@ -133,7 +133,7 @@
   }
   /* The docked station table already shows on wide screens. */
   @media (min-width: 1100px) {
-    .tabletab {
+    .chip.tabletab {
       display: none;
     }
   }
