@@ -11,7 +11,21 @@ export type Quality = {
   gtao: boolean;
   reducedMotion: boolean;
   tier: 'mobile' | 'desktop';
+  /** No GPU: WebGL runs in software (SwiftShader, llvmpipe), as on CI and GPU-less machines. */
+  software?: boolean;
 };
+
+/** True when WebGL has no GPU behind it (SwiftShader, llvmpipe, other software rasterisers). */
+export function isSoftwareGl(r: THREE.WebGLRenderer): boolean {
+  try {
+    const gl = r.getContext();
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = String(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    return /swiftshader|llvmpipe|softpipe|software/i.test(name);
+  } catch {
+    return false;
+  }
+}
 
 /** DPR cap 1.5 on touch, GTAO only on desktop, reduced motion respected. */
 export function detectQuality(): Quality {
@@ -171,6 +185,18 @@ export class Stage {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.info.autoReset = false;
+    // No GPU (software WebGL): every pixel and pass is CPU work, so skip the ambient-occlusion pass and render
+    // at 1x. A slow frame would otherwise starve the page's input and UI (seconds per tap). ?quality=full keeps all.
+    if (isSoftwareGl(this.renderer) && pageParams().get('quality') !== 'full') {
+      q.software = true;
+      q.gtao = false;
+      q.dpr = 1;
+      q.shadowMap = Math.min(q.shadowMap, 1024);
+      this.renderer.setPixelRatio(1);
+      // The shadow pass is redrawn every few frames (below), not every frame.
+      this.renderer.shadowMap.autoUpdate = false;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
     container.appendChild(this.renderer.domElement);
     this.labelLayer = document.createElement('div');
     this.labelLayer.className = 'labels';
@@ -397,10 +423,21 @@ export class Stage {
     this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
   }
+  /** Frame pacing: after a slow frame the loop rests as long as that frame took (see the end of frame()). */
+  private restUntil = 0;
+  /** Main-thread milliseconds of the last drawn frame (animators, render, labels). */
+  frameMs = 0;
   private frame = (now: number) => {
     if (this.disposed) return;
     requestAnimationFrame(this.frame);
-    const dt = Math.min(0.05, (now - this.last) / 1000);
+    // A slow device (software WebGL, an old phone) draws at most half the time: taps, scrolling and the panels
+    // get the other half instead of waiting seconds behind back-to-back frames. A fast device never rests.
+    const start = performance.now();
+    if (start < this.restUntil) return;
+    // Software WebGL: at most 10 frames a second, the rest of the CPU is the page's.
+    if (this.quality.software && now - this.last < 100) return;
+    // dt is capped against jumps; at the software 10 fps a frame is 0.1 s, so motion keeps its real speed.
+    const dt = Math.min(this.quality.software ? 0.1 : 0.05, (now - this.last) / 1000);
     this.last = now;
     if (document.hidden) return;
     let need = this.dirty;
@@ -424,12 +461,25 @@ export class Stage {
     for (const a of this.animators) if (a(dt, t)) need = true;
     if (!need) return;
     this.renderer.info.reset();
+    if (this.quality.software && this.renders % 8 === 0) this.renderer.shadowMap.needsUpdate = true;
+    const t0 = performance.now();
     if (this.composer) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
+    // A device that cannot afford the ambient-occlusion pass (three slow frames in a row) drops it.
+    if (this.composer) {
+      this.slowFrames = performance.now() - t0 > 120 ? this.slowFrames + 1 : 0;
+      if (this.slowFrames >= 3) {
+        this.composer = null;
+        this.invalidate();
+      }
+    }
     this.renders++;
     this.placeLabels();
+    this.frameMs = performance.now() - start;
+    this.restUntil = this.frameMs > 40 ? performance.now() + this.frameMs : 0;
   };
 
+  private slowFrames = 0;
   private v = new THREE.Vector3();
   private placeLabels() {
     const w = this.container.clientWidth,
@@ -499,6 +549,7 @@ export class Stage {
         this.renderer.getPixelRatio() +
         ' · ' +
         this.quality.tier +
+        (this.quality.software ? ' · software' : '') +
         (this.composer ? ' · GTAO' : '');
     }, 500);
   }

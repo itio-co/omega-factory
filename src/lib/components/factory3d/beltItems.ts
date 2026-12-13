@@ -11,7 +11,7 @@ import { ITEM_SHAPES } from '../../game/model/schema';
 /** Centre-to-centre gap of touching items, in world units (one grid cell is 1). */
 export const ITEM_PITCH = 0.45;
 /** Gap on the busiest belt of the line: a little air between items. */
-export const BUSY_GAP = ITEM_PITCH * 1.5;
+export const BUSY_GAP = ITEM_PITCH * 1.4;
 /** Belt speed at ×1, world units per real second. */
 export const BELT_SPEED = 0.9;
 /** The fastest the items may move on screen and still read as items (×4 and ×8 run at this). */
@@ -20,12 +20,14 @@ export const MAX_BELT_SPEED = 2.4;
 export const QUEUE_SHARE = 0.4;
 
 /**
- * Gap between items on a belt carrying `rate` items/s on a line whose busiest belt carries `maxRate`. Density is
- * proportional to the rate: the busiest belt gets BUSY_GAP, a belt at half its rate twice that. No rate, no items.
+ * Gap between items on a belt carrying `rate` items/s on a line whose busiest belt carries `maxRate`. Density follows
+ * the square root of the rate share, the same law as the belt's width: the busiest belt gets BUSY_GAP, a belt at a
+ * quarter of its rate twice that. Monotonic (a busier belt is always denser) and a slow belt still reads as flowing.
+ * No rate, no items.
  */
 export function itemGap(rate: number, maxRate: number): number {
   if (!(rate > 1e-9) || !(maxRate > 1e-9)) return Infinity;
-  return BUSY_GAP * Math.max(1, maxRate / rate);
+  return BUSY_GAP * Math.sqrt(Math.max(1, maxRate / rate));
 }
 
 /** Visual belt speed at a simulation speed multiplier: faster with the speed, capped so items stay readable. */

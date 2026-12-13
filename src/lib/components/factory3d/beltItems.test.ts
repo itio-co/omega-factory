@@ -12,12 +12,13 @@ import {
 } from './beltItems';
 
 describe('items on belts', () => {
-  it('spacing follows the rate: density is proportional to items per second', () => {
+  it('spacing follows the rate: density rises with items per second (square root, like belt width)', () => {
     expect(itemGap(6, 6)).toBe(BUSY_GAP);
-    expect(itemGap(3, 6)).toBeCloseTo(BUSY_GAP * 2);
-    expect(itemGap(1, 6)).toBeCloseTo(BUSY_GAP * 6);
-    // density (items per unit) halves with the rate
-    expect(1 / itemGap(2, 8) / (1 / itemGap(4, 8))).toBeCloseTo(0.5);
+    expect(itemGap(1.5, 6)).toBeCloseTo(BUSY_GAP * 2);
+    expect(itemGap(3, 6)).toBeGreaterThan(itemGap(6, 6));
+    expect(itemGap(1, 6)).toBeGreaterThan(itemGap(3, 6));
+    // density (items per unit) at a quarter of the rate is half
+    expect(1 / itemGap(1, 8) / (1 / itemGap(4, 8))).toBeCloseTo(0.5);
   });
   it('a starved belt shows no items', () => {
     expect(itemGap(0, 6)).toBe(Infinity);

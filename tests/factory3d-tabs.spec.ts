@@ -29,7 +29,7 @@ test('tab row at 360: Stations is reachable and never cut without a hint', async
     await expect(async () => {
       if (await more.isVisible()) await more.click();
       expect(await inside(t)).toBe(true);
-    }).toPass({ timeout: 10_000 });
+    }).toPass({ timeout: 30_000 });
   }
   // The Stations tab reads in full.
   await expect(page.getByTestId('table-toggle')).toHaveText('Stations');

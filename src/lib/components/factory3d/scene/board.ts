@@ -2251,6 +2251,7 @@ export function startBoard(container: HTMLElement) {
       at: (x: number, z: number) => toScreen(x, 0, z),
       belts: () => ROUTES.map((r) => beltKey(r.from, r.to)),
       playing: () => stage.playing,
+      frameMs: () => Math.round(stage.frameMs),
       // Items on each built belt: how many, their shape, and where the first one is (world x, y, z). The ghost
       // belt is not built, so it has none.
       beltItems: () =>
