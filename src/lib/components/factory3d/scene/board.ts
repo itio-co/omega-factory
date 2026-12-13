@@ -67,7 +67,8 @@ type Kind =
   | 'press'
   | 'assembler'
   | 'export'
-  | 'customer';
+  | 'customer'
+  | 'power';
 const SHORT: Record<string, string> = {
   ore: 'Ore',
   ingot: 'Ingot',
@@ -77,69 +78,157 @@ const SHORT: Record<string, string> = {
 
 type Built = { group: THREE.Group; tick?: (t: number) => void };
 
-function machine(kind: Kind, p: Palette): Built {
+/** Merge a model's static meshes into one mesh per material (fewer draw calls); meshes marked
+ * `userData.live` animate and stay apart. */
+function compact(g: THREE.Group) {
+  const byMat = new Map<THREE.Material, { geos: THREE.BufferGeometry[]; shadow: boolean }>();
+  for (const c of [...g.children]) {
+    if (!(c instanceof THREE.Mesh) || c.userData.live || c.children.length) continue;
+    c.updateMatrix();
+    const geo = (c.geometry.index ? c.geometry.toNonIndexed() : c.geometry.clone()).applyMatrix4(
+      c.matrix,
+    );
+    for (const k of Object.keys(geo.attributes))
+      if (k !== 'position' && k !== 'normal' && k !== 'uv') geo.deleteAttribute(k);
+    const e = byMat.get(c.material) ?? { geos: [], shadow: false };
+    e.geos.push(geo);
+    e.shadow ||= c.castShadow;
+    byMat.set(c.material, e);
+    g.remove(c);
+  }
+  for (const [mat, e] of byMat) {
+    const merged = mergeGeometries(e.geos, false);
+    if (!merged) continue;
+    const m = new THREE.Mesh(merged, mat);
+    m.castShadow = e.shadow;
+    m.receiveShadow = true;
+    g.add(m);
+  }
+  return g;
+}
+const live = <T extends THREE.Object3D>(o: T) => ((o.userData.live = true), o);
+
+function machine(kind: Kind, p: Palette, drill = false): Built {
   const g = new THREE.Group();
-  const add = (m: THREE.Object3D) => (g.add(m), m);
-  add(part(G.rbox(2.6, 0.24, 2.6, 0.1), p.mat('slabSide'), 0, 0.12, 0));
-  if (kind === 'supplier') {
+  const add = <T extends THREE.Object3D>(m: T) => (g.add(m), m);
+  const steel = p.mat('metal', { metal: 0.45, rough: 0.35 });
+  const glass = p.mat('glass', { rough: 0.05, metal: 0.1 });
+  glass.transparent = true;
+  glass.opacity = 0.26;
+  glass.depthWrite = false;
+  // Concrete pad.
+  add(part(G.rbox(2.6, 0.2, 2.6, 0.06), p.mat('slabSide'), 0, 0.1, 0));
+  // A small industrial bay: a full back wall, low cut-away walls on the other sides, blue posts and
+  // top beams, and a see-through roof, so the machine inside stays visible.
+  const shell = (h: number) => {
+    const W = 2.4,
+      T = 0.08,
+      low = Math.min(0.55, h * 0.4),
+      y0 = 0.2;
+    add(part(G.rbox(W, h, T, 0.02), p.mat('light'), 0, y0 + h / 2, -W / 2));
+    add(part(G.rbox(W, 0.12, T + 0.02, 0.02), p.mat('a1'), 0, y0 + 0.08, -W / 2, false));
+    add(part(G.rbox(W, low, T, 0.02), p.mat('light'), 0, y0 + low / 2, W / 2));
+    for (const x of [-W / 2, W / 2])
+      add(part(G.rbox(T, low, W, 0.02), p.mat('light'), x, y0 + low / 2, 0));
+    for (const x of [-W / 2, W / 2])
+      for (const z of [-W / 2, W / 2])
+        add(part(G.rbox(0.13, h, 0.13, 0.02), p.mat('a1'), x, y0 + h / 2, z));
+    for (const z of [-W / 2, W / 2])
+      add(part(G.rbox(W + 0.13, 0.1, 0.13, 0.02), p.mat('a1'), 0, y0 + h, z));
+    for (const x of [-W / 2, W / 2])
+      add(part(G.rbox(0.13, 0.1, W + 0.13, 0.02), p.mat('a1'), x, y0 + h, 0));
+    add(part(G.rbox(W, 0.03, W, 0.01), glass, 0, y0 + h + 0.04, 0, false));
+    for (const x of [-0.4, 0.4])
+      add(part(G.rbox(0.05, 0.05, W, 0.01), p.mat('a1'), x, y0 + h + 0.06, 0, false));
+  };
+  if (kind === 'supplier' || (kind === 'smelter' && drill)) {
+    // Drill rig: a blue lattice tower over an ore pile; the head turns and the drill string bobs.
     const rocks = [
-      [-0.55, 0.55, 0.35, 0.55],
-      [0.45, 0.48, -0.35, 0.48],
-      [0.35, 0.36, 0.6, 0.36],
+      [-0.65, 0.42, 0.55, 0.36],
+      [0.6, 0.38, 0.6, 0.3],
+      [0.7, 0.34, -0.55, 0.26],
     ];
     for (const [x, y, z, r] of rocks) {
       const m = part(G.ico(r), p.mat('ore', { rough: 0.9 }), x, y, z);
       m.rotation.set(x * 2, z * 3, 0.3);
       add(m);
     }
-    add(part(G.cyl(0.12, 0.12, 1.6), p.mat('dark'), -0.6, 1.0, -0.6));
-    const head = add(part(G.rbox(0.6, 0.3, 0.6, 0.08), p.mat('accent'), -0.6, 1.85, -0.6));
-    return { group: g, tick: (t) => (head.rotation.y = t * 1.6) };
-  }
-  // Wall gates drawn as their physical form: a loading dock (bay door, platform, bumpers).
-  // The inlet is the Unload Port, the outlet is the Load Port.
-  if (kind === 'import' || kind === 'export') {
-    const c = kind === 'import' ? 'a2' : 'accent';
-    const f = kind === 'import' ? 1 : -1;
-    // Bay door frame and a door that slides up and down.
-    add(part(G.rbox(0.34, 2.1, 0.5, 0.1), p.mat('light'), -0.95, 1.2, 0));
-    add(part(G.rbox(0.34, 2.1, 0.5, 0.1), p.mat('light'), 0.95, 1.2, 0));
-    add(part(G.rbox(2.3, 0.36, 0.56, 0.1), p.mat(c), 0, 2.35, 0));
-    const door = add(
-      part(G.rbox(1.55, 1.7, 0.1, 0.04), p.mat('metal', { metal: 0.3, rough: 0.5 }), 0, 1.1, 0),
-    );
-    for (let k = 0; k < 4; k++)
-      add(part(G.rbox(1.5, 0.04, 0.03, 0.01), p.mat('dark'), 0, 0.5 + k * 0.4, 0.06 * f, false));
-    // Dock platform on the inside, with a hazard stripe on its lip and two rubber bumpers.
-    add(part(G.rbox(2.2, 0.34, 1.1, 0.06), p.mat('slabSide'), 0, 0.3, 0.75 * f));
-    add(part(G.rbox(2.2, 0.06, 0.12, 0.02), p.mat('accent'), 0, 0.49, 1.27 * f, false));
-    for (const x of [-0.7, 0.7])
-      add(part(G.rbox(0.34, 0.22, 0.16, 0.05), p.mat('dark'), x, 0.32, 1.36 * f, false));
-    // Small canopy over the bay.
-    add(part(G.rbox(2.5, 0.1, 1.0, 0.04), p.mat(c), 0, 2.62, 0.45 * f));
+    add(part(G.rbox(1.3, 0.24, 1.3, 0.05), p.mat('dark'), 0, 0.32, 0));
+    for (const x of [-0.5, 0.5])
+      for (const z of [-0.5, 0.5])
+        add(part(G.rbox(0.09, 2.7, 0.09, 0.02), p.mat('a1'), x, 1.75, z));
+    for (const y of [1.0, 1.8, 2.6]) {
+      for (const z of [-0.5, 0.5])
+        add(part(G.rbox(1.0, 0.06, 0.06, 0.01), p.mat('a1'), 0, y, z, false));
+      for (const x of [-0.5, 0.5])
+        add(part(G.rbox(0.06, 0.06, 1.0, 0.01), p.mat('a1'), x, y, 0, false));
+    }
+    const head = add(live(part(G.rbox(0.7, 0.36, 0.7, 0.06), p.mat('light'), 0, 3.2, 0)));
+    add(part(G.rbox(0.72, 0.08, 0.72, 0.02), p.mat('a1'), 0, 3.0, 0, false));
+    const bit = add(live(part(G.cyl(0.08, 0.08, 2.4, 10), steel, 0, 1.75, 0)));
+    add(part(G.rbox(0.5, 0.5, 0.5, 0.06), p.mat('light'), -0.7, 0.6, -0.6));
     return {
       group: g,
-      tick: (t) => (door.position.y = 1.1 + (Math.sin(t * 0.8) * 0.5 + 0.5) * 0.35),
+      tick: (t) => {
+        head.rotation.y = t * 1.6;
+        bit.position.y = 1.75 - (Math.sin(t * 2.4) * 0.5 + 0.5) * 0.25;
+      },
+    };
+  }
+  // Wall gates drawn as their physical form: a loading dock (blue bay frame, roll-up door, platform, bumpers).
+  // The inlet is the Unload Port, the outlet is the Load Port.
+  if (kind === 'import' || kind === 'export') {
+    const f = kind === 'import' ? 1 : -1;
+    for (const x of [-0.95, 0.95]) add(part(G.rbox(0.22, 2.3, 0.5, 0.04), p.mat('a1'), x, 1.3, 0));
+    add(part(G.rbox(2.3, 0.3, 0.56, 0.04), p.mat('a1'), 0, 2.45, 0));
+    const door = add(live(part(G.rbox(1.62, 1.8, 0.08, 0.02), p.mat('a3'), 0, 1.15, 0)));
+    for (let k = 0; k < 6; k++)
+      add(part(G.rbox(1.6, 0.03, 0.03, 0.01), p.mat('metal'), 0, 0.4 + k * 0.3, 0.05 * f, false));
+    add(part(G.rbox(2.2, 0.34, 1.1, 0.04), p.mat('slabSide'), 0, 0.3, 0.75 * f));
+    for (let k = 0; k < 6; k++) {
+      const s = part(
+        G.rbox(0.12, 0.02, 0.32, 0.01),
+        p.mat(k % 2 ? 'dark' : 'glow'),
+        0,
+        0.48,
+        0,
+        false,
+      );
+      s.position.set(-0.85 + k * 0.34, 0.48, 1.18 * f);
+      s.rotation.y = 0.6;
+      add(s);
+    }
+    for (const x of [-0.7, 0.7])
+      add(part(G.rbox(0.3, 0.24, 0.14, 0.04), p.mat('dark'), x, 0.32, 1.36 * f, false));
+    add(part(G.rbox(2.6, 0.08, 1.1, 0.02), p.mat('light'), 0, 2.66, 0.45 * f));
+    add(part(G.rbox(2.6, 0.12, 0.06, 0.02), p.mat('a1'), 0, 2.66, 1.0 * f, false));
+    return {
+      group: g,
+      tick: (t) => (door.position.y = 1.15 + (Math.sin(t * 0.8) * 0.5 + 0.5) * 0.4),
     };
   }
   if (kind === 'smelter') {
-    add(part(G.rbox(1.9, 1.5, 1.6, 0.22), p.mat('a3'), 0, 0.99, 0));
-    add(part(G.rbox(2.05, 0.22, 1.75, 0.1), p.mat('dark'), 0, 1.82, 0));
-    add(part(G.cyl(0.24, 0.3, 1.5), p.mat('dark'), -0.5, 2.6, -0.35));
+    // Furnace bay: a slate furnace with a glowing mouth and a steel stack through the glass roof.
+    shell(1.9);
+    add(part(G.rbox(1.3, 1.1, 1.1, 0.12), p.mat('dark'), 0, 0.75, -0.15));
+    add(part(G.rbox(1.05, 0.22, 0.95, 0.06), steel, 0, 1.4, -0.15));
+    add(part(G.cyl(0.17, 0.2, 2.4, 14), steel, -0.4, 2.2, -0.45));
+    add(part(G.cyl(0.21, 0.21, 0.1, 14), p.mat('a1'), -0.4, 3.35, -0.45, false));
     const mouth = part(
-      G.rbox(0.9, 0.5, 0.12, 0.08),
+      G.rbox(0.7, 0.42, 0.1, 0.05),
       p.mat('glow', { emissive: 'glow', intensity: 1.2 }),
       0,
-      0.75,
-      0.81,
+      0.7,
+      0.42,
       false,
     );
-    add(mouth);
+    add(live(mouth));
+    add(part(G.rbox(0.9, 0.08, 0.5, 0.02), steel, 0, 0.32, 0.7, false));
     const puffs: THREE.Mesh[] = [];
     for (let i = 0; i < 3; i++) {
-      const s = part(G.sphere(0.26), p.mat('light', { rough: 1 }), -0.5, 3.4, -0.35, false);
+      const s = part(G.sphere(0.24), p.mat('light', { rough: 1 }), -0.4, 3.5, -0.45, false);
       puffs.push(s);
-      add(s);
+      add(live(s));
     }
     const glow = mouth.material as THREE.MeshStandardMaterial;
     return {
@@ -148,72 +237,100 @@ function machine(kind: Kind, p: Palette): Built {
         glow.emissiveIntensity = 0.9 + Math.sin(t * 5) * 0.35;
         puffs.forEach((s, i) => {
           const k = (t * 0.45 + i / 3) % 1;
-          s.position.y = 3.4 + k * 1.6;
-          s.position.x = -0.5 + Math.sin(k * 4 + i) * 0.18;
-          s.scale.setScalar(0.5 + k * 0.9);
+          s.position.y = 3.5 + k * 1.4;
+          s.position.x = -0.4 + Math.sin(k * 4 + i) * 0.16;
+          s.scale.setScalar(0.45 + k * 0.8);
           s.visible = k < 0.92;
         });
       },
     };
   }
   if (kind === 'press') {
-    add(part(G.rbox(0.36, 2.3, 1.2, 0.12), p.mat('a1'), -0.8, 1.35, 0));
-    add(part(G.rbox(0.36, 2.3, 1.2, 0.12), p.mat('a1'), 0.8, 1.35, 0));
-    add(part(G.rbox(2.0, 0.4, 1.3, 0.14), p.mat('a1'), 0, 2.55, 0));
-    add(part(G.rbox(1.3, 0.3, 1.1, 0.1), p.mat('metal', { metal: 0.4, rough: 0.4 }), 0, 0.4, 0));
-    const ram = add(part(G.rbox(1.0, 0.36, 0.9, 0.1), p.mat('dark'), 0, 1.6, 0));
-    const rod = add(
-      part(G.cyl(0.14, 0.14, 1.0), p.mat('metal', { metal: 0.5, rough: 0.35 }), 0, 2.1, 0),
-    );
+    shell(2.5);
+    for (const x of [-0.6, 0.6]) add(part(G.rbox(0.28, 2.0, 0.9, 0.06), p.mat('dark'), x, 1.2, 0));
+    add(part(G.rbox(1.5, 0.34, 1.0, 0.08), p.mat('dark'), 0, 2.2, 0));
+    add(part(G.rbox(1.0, 0.26, 0.9, 0.06), steel, 0, 0.36, 0));
+    const ram = add(live(part(G.rbox(0.8, 0.3, 0.7, 0.06), p.mat('a1'), 0, 1.5, 0)));
+    const rod = add(live(part(G.cyl(0.11, 0.11, 0.9), steel, 0, 1.95, 0)));
     return {
       group: g,
       tick: (t) => {
         const k = Math.pow(Math.abs(Math.sin(t * 2.2)), 4);
-        ram.position.y = 1.6 - k * 0.85;
-        rod.position.y = 2.1 - k * 0.42;
+        ram.position.y = 1.5 - k * 0.75;
+        rod.position.y = 1.95 - k * 0.37;
       },
     };
   }
   if (kind === 'assembler') {
-    add(part(G.cyl(1.0, 1.15, 0.5, 28), p.mat('dark'), 0, 0.48, 0));
-    const ring = new THREE.Group();
-    ring.position.y = 1.55;
-    ring.add(part(G.torus(0.85, 0.16), p.mat('a2', { metal: 0.2, rough: 0.45 })));
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      ring.add(
-        part(
-          G.rbox(0.34, 0.34, 0.34, 0.08),
-          p.mat(i % 2 ? 'a2' : 'accent'),
-          Math.cos(a) * 0.85,
-          Math.sin(a) * 0.85,
-          0,
-        ),
-      );
-    }
-    add(ring);
-    add(part(G.cyl(0.12, 0.12, 0.9), p.mat('metal'), 0, 0.95, 0));
-    return { group: g, tick: (t) => (ring.rotation.z = t * 0.9) };
+    // Assembly cell: a work table and a blue robot arm that swings over it.
+    shell(1.7);
+    add(part(G.rbox(1.5, 0.12, 0.8, 0.03), p.mat('light'), 0.15, 0.72, 0.35));
+    for (const x of [-0.5, 0.8])
+      for (const z of [0.05, 0.65])
+        add(part(G.rbox(0.07, 0.5, 0.07, 0.01), steel, x, 0.45, z, false));
+    for (const x of [-0.25, 0.2, 0.6])
+      add(part(G.rbox(0.22, 0.1, 0.22, 0.03), p.mat('accent'), x, 0.83, 0.35, false));
+    add(part(G.cyl(0.26, 0.32, 0.36, 18), p.mat('dark'), -0.45, 0.38, -0.45));
+    const turret = new THREE.Group();
+    turret.position.set(-0.45, 0.56, -0.45);
+    turret.add(part(G.cyl(0.18, 0.18, 0.2, 16), p.mat('a1')));
+    const lower = part(G.rbox(0.16, 0.9, 0.16, 0.05), p.mat('a1'), 0, 0.5, 0);
+    turret.add(lower);
+    const elbow = new THREE.Group();
+    elbow.position.set(0, 0.95, 0);
+    elbow.add(part(G.sphere(0.12), steel));
+    const upper = part(G.rbox(0.13, 0.13, 0.8, 0.04), p.mat('light'), 0, 0, 0.4);
+    elbow.add(upper);
+    elbow.add(part(G.rbox(0.16, 0.2, 0.08, 0.02), p.mat('dark'), 0, -0.08, 0.82));
+    elbow.rotation.x = 0.55;
+    turret.add(elbow);
+    add(turret);
+    return {
+      group: g,
+      tick: (t) => {
+        turret.rotation.y = 0.9 + Math.sin(t * 0.9) * 0.9;
+        elbow.rotation.x = 0.55 + Math.sin(t * 1.8) * 0.18;
+      },
+    };
   }
   if (kind === 'storage' || kind === 'buffer') {
-    // Pallet rack: deck, four posts, one shelf. Crate stacks are added per storage unit later.
-    const w = 2.2;
-    add(part(G.rbox(w, 0.12, w, 0.04), p.mat('dark'), 0, 0.3, 0));
-    for (const x of [-w / 2 + 0.1, w / 2 - 0.1])
-      for (const z of [-w / 2 + 0.1, w / 2 - 0.1])
-        add(
-          part(G.rbox(0.12, 2.0, 0.12, 0.03), p.mat(kind === 'buffer' ? 'a2' : 'a1'), x, 1.24, z),
-        );
-    add(
-      part(G.rbox(w + 0.1, 0.1, w + 0.1, 0.03), p.mat(kind === 'buffer' ? 'a2' : 'a1'), 0, 2.26, 0),
-    );
+    // Pallet rack: blue uprights, orange beams, a slate deck. Crate stacks are added per storage unit later.
+    const w = 2.2,
+      up = kind === 'buffer' ? 'a2' : 'a1';
+    add(part(G.rbox(w, 0.1, w, 0.03), p.mat('dark'), 0, 0.28, 0));
+    for (const x of [-w / 2 + 0.08, 0, w / 2 - 0.08])
+      for (const z of [-w / 2 + 0.08, w / 2 - 0.08])
+        add(part(G.rbox(0.09, 2.1, 0.09, 0.02), p.mat(up), x, 1.28, z));
+    for (const y of [1.3, 2.3])
+      for (const z of [-w / 2 + 0.08, w / 2 - 0.08])
+        add(part(G.rbox(w, 0.09, 0.07, 0.02), p.mat('glow'), 0, y, z, false));
+    return { group: g };
+  }
+  if (kind === 'power') {
+    // Transformer yard: a finned grey transformer with insulators, inside a low blue fence.
+    add(part(G.rbox(1.2, 0.95, 0.8, 0.08), p.mat('metal'), 0, 0.68, 0));
+    for (let k = 0; k < 5; k++)
+      for (const z of [-0.46, 0.46])
+        add(part(G.rbox(0.05, 0.75, 0.1, 0.01), p.mat('dark'), -0.4 + k * 0.2, 0.62, z, false));
+    for (const x of [-0.35, 0, 0.35]) {
+      add(part(G.cyl(0.06, 0.08, 0.42, 10), p.mat('light'), x, 1.36, 0));
+      add(part(G.cyl(0.09, 0.09, 0.05, 10), p.mat('a1'), x, 1.6, 0, false));
+    }
+    add(part(G.rbox(0.9, 0.05, 0.06, 0.01), p.mat('glow'), 0, 0.98, 0.43, false));
+    for (const x of [-1.05, 1.05])
+      for (const z of [-1.05, 1.05])
+        add(part(G.rbox(0.07, 0.8, 0.07, 0.01), p.mat('a1'), x, 0.6, z));
+    for (const z of [-1.05, 1.05])
+      add(part(G.rbox(2.1, 0.05, 0.04, 0.01), p.mat('a1'), 0, 0.95, z, false));
+    for (const x of [-1.05, 1.05])
+      add(part(G.rbox(0.04, 0.05, 2.1, 0.01), p.mat('a1'), x, 0.95, 0, false));
     return { group: g };
   }
   // customer shop
-  add(part(G.rbox(2.0, 1.4, 1.6, 0.2), p.mat('light'), 0, 0.94, 0));
-  add(part(G.rbox(2.3, 0.3, 1.9, 0.12), p.mat('accent'), 0, 1.78, 0));
-  add(part(G.rbox(1.2, 0.6, 0.1, 0.05), p.mat('glass', { rough: 0.2 }), 0, 0.95, 0.81));
-  const sign = add(part(G.rbox(0.8, 0.36, 0.12, 0.06), p.mat('a1'), 0, 2.2, 0.2));
+  add(part(G.rbox(2.0, 1.4, 1.6, 0.06), p.mat('light'), 0, 0.94, 0));
+  add(part(G.rbox(2.2, 0.16, 1.8, 0.03), p.mat('a1'), 0, 1.72, 0));
+  add(part(G.rbox(1.2, 0.6, 0.06, 0.02), glass, 0, 0.95, 0.81));
+  const sign = add(live(part(G.rbox(0.8, 0.32, 0.08, 0.03), p.mat('a1'), 0, 2.1, 0.2)));
   return { group: g, tick: (t) => (sign.rotation.y = Math.sin(t * 1.3) * 0.25) };
 }
 
@@ -239,10 +356,10 @@ function enclosure(p: Palette, root: THREE.Group) {
     );
     root.add(
       part(
-        alongX ? G.rbox(len, 0.12, T + 0.08, 0.05) : G.rbox(T + 0.08, 0.12, len, 0.05),
+        alongX ? G.rbox(len, 0.07, T + 0.02, 0.02) : G.rbox(T + 0.02, 0.07, len, 0.02),
         p.mat('a1'),
         x,
-        H + 0.13,
+        H + 0.1,
         z,
         false,
       ),
@@ -268,7 +385,12 @@ function enclosure(p: Palette, root: THREE.Group) {
   // Gate floor pads: one cell wide, two cells long, with a direction arrow (both point +x:
   // in at the inlet, out at the outlet).
   const pad = (cx: number, role: string) => {
-    root.add(part(G.rbox(1, 0.04, 2, 0.02), p.mat(role), cx, 0.1, 0, false));
+    root.add(part(G.rbox(1, 0.04, 2, 0.02), p.mat('a3'), cx, 0.1, 0, false));
+    for (let k = 0; k < 5; k++) {
+      const h = part(G.rbox(0.9, 0.012, 0.1, 0.004), p.mat(role), cx, 0.125, -0.8 + k * 0.4, false);
+      h.rotation.y = 0.5;
+      root.add(h);
+    }
     const a = part(
       G.cone(0.3, 0.55),
       p.mat(role, { emissive: role, intensity: 0.4 }),
@@ -282,6 +404,60 @@ function enclosure(p: Palette, root: THREE.Group) {
   };
   pad(-hx + 0.5, 'a2');
   pad(hx - 0.5, 'accent');
+}
+
+/** Decorative yard props outside the walls (never pickable, never on a build cell): box trucks backed up to
+ * the inlet and outlet docks, a parked forklift, and dashed lane lines along the apron. */
+function yard(p: Palette, root: THREE.Group) {
+  const hx = INTERIOR.x1,
+    hz = INTERIOR.z1;
+  const deco = new THREE.Group();
+  const add = (m: THREE.Object3D) => (deco.add(m), m);
+  const truck = (x: number, dir: number) => {
+    const t = new THREE.Group();
+    t.position.set(x, 0, 0);
+    t.rotation.y = dir > 0 ? 0 : Math.PI;
+    // Box trailer (white with a blue stripe) nearest the dock, cab further out.
+    t.add(part(G.rbox(3.0, 1.6, 1.4, 0.08), p.mat('light'), 0, 1.15, 0));
+    t.add(part(G.rbox(3.02, 0.16, 1.42, 0.03), p.mat('a1'), 0, 1.1, 0, false));
+    t.add(part(G.rbox(1.1, 1.15, 1.3, 0.12), p.mat('a1'), 2.15, 0.92, 0));
+    t.add(
+      part(
+        G.rbox(0.06, 0.4, 1.1, 0.02),
+        p.mat('glass', { rough: 0.05, metal: 0.1 }),
+        2.72,
+        1.18,
+        0,
+        false,
+      ),
+    );
+    for (const wx of [-0.9, 0.2, 2.2])
+      for (const wz of [-0.62, 0.62]) {
+        const w = part(G.cyl(0.24, 0.24, 0.2, 14), p.mat('dark'), wx, 0.26, wz);
+        w.rotation.x = Math.PI / 2;
+        t.add(w);
+      }
+    add(compact(t));
+  };
+  truck(-hx - 2.3, -1);
+  truck(hx + 2.3, 1);
+  // A parked forklift by the inlet apron.
+  const fk = new THREE.Group();
+  fk.position.set(-hx - 1.8, 0, hz - 1.4);
+  fk.rotation.y = 0.4;
+  fk.add(part(G.rbox(0.7, 0.45, 1.0, 0.08), p.mat('glow'), 0, 0.42, 0));
+  fk.add(part(G.rbox(0.66, 0.5, 0.06, 0.02), p.mat('dark'), 0, 0.95, -0.1, false));
+  for (const x of [-0.3, 0.3])
+    fk.add(part(G.rbox(0.05, 1.0, 0.05, 0.01), p.mat('dark'), x, 1.0, -0.42));
+  fk.add(part(G.rbox(0.7, 0.04, 0.05, 0.01), p.mat('dark'), 0, 1.5, 0.2, false));
+  for (const x of [-0.12, 0.12])
+    fk.add(part(G.rbox(0.08, 0.04, 0.6, 0.01), p.mat('metal'), x, 0.22, -0.75, false));
+  add(compact(fk));
+  // Dashed lane lines on the apron outside the long walls.
+  for (const z of [-hz - 0.9, hz + 0.9])
+    for (let x = -hx; x < hx; x += 1.2)
+      add(part(G.rbox(0.6, 0.02, 0.08, 0.01), p.mat('metal'), x + 0.3, 0.01, z, false));
+  root.add(compact(deco));
 }
 
 let savedView: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
@@ -298,8 +474,20 @@ export function startBoard(container: HTMLElement) {
   const keepView = scopeState.keepView;
   const skipIntro = reduced || keepView;
   const root = stage.root;
+  // A cargo id paints with its own colour role (cargo.color in the YAML) when the theme has no key of that name.
+  const role = (res: string) =>
+    p.theme.colors[res] ? res : (ACTIVE.cargo.find((c) => c.id === res)?.color ?? 'metal');
 
-  root.add(part(G.rbox(19.4, 1.0, 14.2, 0.45), p.mat('slab'), 0, -0.5, 0));
+  // Pale snowy ground around the yard, then the concrete yard slab (sized to the walls, with an apron at the gates).
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), p.mat('bg', { rough: 1 }));
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -1.0;
+  ground.receiveShadow = true;
+  root.add(ground);
+  const slabW = Math.max(19.4, INTERIOR.x1 * 2 + 11),
+    slabD = Math.max(14.2, INTERIOR.z1 * 2 + 3);
+  root.add(part(G.rbox(slabW, 1.0, slabD, 0.3), p.mat('slab'), 0, -0.5, 0));
+  yard(p, root);
   // Base floor between the planes: the corridors that conveyors cross through.
   root.add(part(G.rbox(16, 0.1, 12, 0.05), p.mat('corridor'), 0, 0.02, 0, false));
 
@@ -335,10 +523,12 @@ export function startBoard(container: HTMLElement) {
   });
   root.add(new THREE.LineSegments(gridGeo, gridMat));
 
-  enclosure(p, root);
+  const encl = new THREE.Group();
+  enclosure(p, encl);
+  root.add(compact(encl));
   for (const [sid, cx, cz] of CRATES) {
     const e = sectionById(sid)!.elev;
-    root.add(part(G.rbox(0.62, 0.62, 0.62, 0.09), p.mat('a3'), cx + 0.5, e + 0.4, cz + 0.5));
+    root.add(part(G.rbox(0.62, 0.62, 0.62, 0.09), p.mat('ore'), cx + 0.5, e + 0.4, cz + 0.5));
   }
   stage.setExtent(19.4, 14.2);
   stage.limitView({ w: 6.5, d: 4.5 }, 0.5, 1.15);
@@ -367,8 +557,10 @@ export function startBoard(container: HTMLElement) {
     base: number;
   };
   const built = new Map<string, BuiltM>();
+  const stationTags = new Map<string, HTMLElement>();
   MACHINES.forEach((m, i) => {
-    const model = machine(m.kind as Kind, p);
+    const model = machine(m.kind as Kind, p, m.kind === 'smelter' && !m.input);
+    compact(model.group);
     model.group.scale.setScalar(isGate(m) ? 1 : 0.8);
     const outer = new THREE.Group();
     outer.add(model.group);
@@ -396,17 +588,19 @@ export function startBoard(container: HTMLElement) {
         );
         outer.add(pip);
       }
+      compact(outer);
     }
-    stage.label(
+    const tagEl = stage.label(
       outer,
       m.name,
-      p.theme.colors[m.output ?? m.input ?? 'accent'],
+      p.theme.colors[role(m.output ?? m.input ?? 'accent')],
       isGate(m) ? 2.6 : 2.7,
       {
         type: 'machine',
         id: m.id,
       },
     );
+    stationTags.set(m.id, tagEl);
   });
   // Storage stacks: one crate per level per slot; visible count follows the simulated quantity.
   const sim = new StockSim();
@@ -424,7 +618,7 @@ export function startBoard(container: HTMLElement) {
       for (let l = 0; l < st.levels; l++) {
         const c = part(
           G.rbox(0.66, CRATE_H - 0.04, 0.66, 0.07),
-          p.mat(st.item),
+          p.mat(role(st.item)),
           cx,
           0.36 + CRATE_H / 2 + l * CRATE_H,
           cz,
@@ -486,6 +680,7 @@ export function startBoard(container: HTMLElement) {
     const n = v >= 100 ? Math.round(v) : Math.round(v * 10) / 10;
     return n + '/' + unit;
   };
+  const marks = new THREE.Group();
   const routes: Route[] = ROUTES.map((rt) => {
     const pts = rt.pts.map(([x, z]) => new THREE.Vector3(x, BELT_Y, z));
     const bf = beltFlow(rt.from, rt.to);
@@ -506,12 +701,69 @@ export function startBoard(container: HTMLElement) {
       );
     });
     const mesh = new THREE.Mesh(mergeGeometries(parts, false), p.mat('route', { rough: 0.5 }));
+    // Conveyor frame (follows the belt's visibility and pick): steel side rails, legs about every unit,
+    // and roller seams across the belt.
+    const rails: THREE.BufferGeometry[] = [],
+      seams: THREE.BufferGeometry[] = [];
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1],
+        b = pts[i];
+      const len = a.distanceTo(b);
+      if (len < 1e-6) continue;
+      const alongX = a.z === b.z;
+      const mx = (a.x + b.x) / 2,
+        mz = (a.z + b.z) / 2;
+      for (const sd of [-1, 1]) {
+        const off = sd * (w / 2 + 0.035);
+        rails.push(
+          (alongX ? G.rbox(len + w, 0.11, 0.06, 0.02) : G.rbox(0.06, 0.11, len + w, 0.02))
+            .clone()
+            .translate(alongX ? mx : mx + off, BELT_Y + 0.05, alongX ? mz + off : mz),
+        );
+        const n = Math.max(1, Math.round(len));
+        for (let k = 0; k <= n; k++) {
+          const u = k / n;
+          const x = a.x + (b.x - a.x) * u,
+            z = a.z + (b.z - a.z) * u;
+          rails.push(
+            G.rbox(0.05, BELT_Y - 0.1, 0.05, 0.01)
+              .clone()
+              .translate(alongX ? x : x + off, (BELT_Y - 0.1) / 2 + 0.1, alongX ? z + off : z),
+          );
+        }
+      }
+      for (let d = 0.2; d < len; d += 0.35) {
+        const u = d / len;
+        const x = a.x + (b.x - a.x) * u,
+          z = a.z + (b.z - a.z) * u;
+        seams.push(
+          (alongX ? G.rbox(0.025, 0.01, w * 0.92, 0.004) : G.rbox(w * 0.92, 0.01, 0.025, 0.004))
+            .clone()
+            .translate(x, BELT_Y + 0.083, z),
+        );
+      }
+    }
+    if (rails.length) {
+      const frame = new THREE.Mesh(
+        mergeGeometries(rails, false),
+        p.mat('metal', { metal: 0.45, rough: 0.35 }),
+      );
+      frame.castShadow = true;
+      frame.receiveShadow = true;
+      mesh.add(frame);
+    }
+    if (seams.length) mesh.add(new THREE.Mesh(mergeGeometries(seams, false), p.mat('dark')));
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.userData.pick = { type: 'route', id: rt.from + '-' + rt.to };
     mesh.userData.belt = beltKey(rt.from, rt.to);
     // A belt that carries nothing (its stations are starved) looks idle.
-    if (bf && bf.rate <= 1e-9) (mesh.material as THREE.MeshStandardMaterial).color.set('#b9b3a4');
+    // Per-belt colour: the shared belt material is cloned first, so one belt's state never repaints the others.
+    const tint = (c: string) => {
+      mesh.material = (mesh.material as THREE.MeshStandardMaterial).clone();
+      (mesh.material as THREE.MeshStandardMaterial).color.set(c);
+    };
+    if (bf && bf.rate <= 1e-9) tint('#c3c8d2');
     if (bf && pts.length) {
       // Rate label at the middle of the longest straight run.
       let best = 0,
@@ -530,7 +782,7 @@ export function startBoard(container: HTMLElement) {
       const el = stage.label(
         anchor,
         rateText(bf.rate),
-        p.theme.colors[rt.res] ?? '#888',
+        p.theme.colors[role(rt.res)],
         0.5,
         { type: 'route', id: rt.from + '-' + rt.to },
         2,
@@ -540,19 +792,53 @@ export function startBoard(container: HTMLElement) {
     }
     // Route load (a Scenario what-if): a belt whose supplier cannot keep up with its consumers is red.
     const load = routeLoad(rt.from);
-    if (load > 1.01) (mesh.material as THREE.MeshStandardMaterial).color.set('#d0342c');
+    if (load > 1.01) tint('#dc2626');
     mesh.userData.load = load;
     mesh.scale.y = skipIntro ? 1 : 0.001;
     root.add(mesh);
     stage.pickables.push(mesh);
     const mark = (x: number, z: number, role: string, r = 0.2) =>
-      root.add(part(G.cyl(r, r, 0.06, 16), p.mat(role), x, BELT_Y + 0.1, z, false));
-    mark(rt.pts[0][0], rt.pts[0][1], rt.res);
-    mark(rt.pts.at(-1)![0], rt.pts.at(-1)![1], rt.res);
+      marks.add(part(G.cyl(r, r, 0.06, 16), p.mat(role), x, BELT_Y + 0.1, z, false));
+    mark(rt.pts[0][0], rt.pts[0][1], role(rt.res));
+    mark(rt.pts.at(-1)![0], rt.pts.at(-1)![1], role(rt.res));
     // Connection points where the belt passes from one plane to the next.
     for (const [x, z] of crossings(rt.pts)) mark(x, z, 'accent', 0.16);
     return { id: rt.from + '-' + rt.to, curve, mesh, res: rt.res, from: rt.from, to: rt.to };
   });
+  root.add(compact(marks));
+
+  // Status word on each station tag (like a yard tag: dot, name, status).
+  const STATUS: Record<string, string> = {
+    Running: '#16a34a',
+    Online: '#16a34a',
+    Bottleneck: '#d97706',
+    Starved: '#dc2626',
+    Idle: '#a3abbf',
+  };
+  // Same rule as the UI panels: Bottleneck (the line's bottleneck), Starved, Running (moving), else Idle.
+  const lineStations = new Map(lineNow.stations.map((x) => [x.id, x]));
+  for (const [id, el] of stationTags) {
+    const m = built.get(id)!.m;
+    const base = id.split('~')[0];
+    const ls = lineStations.get(base);
+    const word =
+      m.kind === 'power'
+        ? 'Online'
+        : !ls
+          ? 'Idle'
+          : lineNow.bottleneck === base
+            ? 'Bottleneck'
+            : ls.starved
+              ? 'Starved'
+              : ls.rate > 1e-9
+                ? 'Running'
+                : 'Idle';
+    const st = document.createElement('em');
+    st.className = 'st st-' + word.toLowerCase();
+    st.textContent = word;
+    el.appendChild(st);
+    (el.querySelector('i') as HTMLElement).style.background = STATUS[word];
+  }
 
   const PER = 4;
   const packets = new THREE.InstancedMesh(
@@ -568,7 +854,7 @@ export function startBoard(container: HTMLElement) {
   root.add(packets);
   const paintPackets = () => {
     routes.forEach((r, i) => {
-      for (let k = 0; k < PER; k++) packets.setColorAt(i * PER + k, p.color(r.res));
+      for (let k = 0; k < PER; k++) packets.setColorAt(i * PER + k, p.color(role(r.res)));
     });
     if (packets.instanceColor) packets.instanceColor.needsUpdate = true;
   };
@@ -700,13 +986,16 @@ export function startBoard(container: HTMLElement) {
   applyFlow();
 
   let built01 = skipIntro ? 2 : 0;
+  const introAt = performance.now();
   stage.animators.push((dt, t) => {
     let busy = false;
     if (built01 < 2) {
-      built01 += dt;
+      // Wall-clock intro: it ends in about two seconds however slow the frames are (dt is capped per frame).
+      const step = Math.max(dt, (performance.now() - introAt) / 1000 - built01);
+      built01 += step;
       busy = true;
       for (const b of built.values()) {
-        b.pop += dt / 0.55;
+        b.pop += step / 0.55;
         const k = clamp01(b.pop);
         b.group.scale.setScalar(Math.max(0.001, easeOutBack(k)));
         b.group.position.y = b.base + (1 - k) * -0.6;
@@ -741,7 +1030,7 @@ export function startBoard(container: HTMLElement) {
     'Drag to orbit · pinch to zoom · two fingers to pan',
     'Everything sits on the grid; belts cross planes at the dots',
     'Unload Port is the inlet, Load Port is the outlet; storage stacks show stock',
-    'Palette switches Diorama / Sky Lab',
+    'Palette switches Yard / Diorama / Sky Lab',
   ]);
   let credits = 1240;
   const stats = () =>
@@ -761,9 +1050,7 @@ export function startBoard(container: HTMLElement) {
     gridMat.color.set(p.theme.colors.gridLine);
     const dots = container.querySelectorAll<HTMLElement>('.tag i');
     const labelled = MACHINES.filter((m) => !isGate(m));
-    labelled.forEach(
-      (m, i) => (dots[i].style.background = p.theme.colors[m.output ?? m.input ?? 'accent']),
-    );
+    // Station dots show status (theme-independent); only the plane tags follow the theme.
     planeTags.forEach((_, i) => (dots[labelled.length + i].style.background = p.theme.colors.a1));
   };
   stage.onPick = (pick) => {
@@ -1434,6 +1721,15 @@ export function startBoard(container: HTMLElement) {
       cellOf: (id: string) => built.get(id)?.m.cell ?? null,
       rotOf: (id: string) => built.get(id)?.m.rot ?? null,
       ids: () => [...built.keys()],
+      dbgRoutes: () =>
+        routes.map((r) => [
+          r.mesh.visible,
+          r.mesh.scale.y,
+          r.mesh.parent?.type,
+          r.mesh.children.length,
+          (r.mesh.material as THREE.MeshStandardMaterial).color.getHexString(),
+          shared.flow.matter,
+        ]), // DBG
       // Camera pose, for the no-camera-animation test.
       cam: () =>
         [...stage.camera.position.toArray(), ...stage.controls.target.toArray()].map(

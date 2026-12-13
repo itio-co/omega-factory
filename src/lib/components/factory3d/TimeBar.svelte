@@ -143,4 +143,14 @@
     width: 100%;
     accent-color: var(--accent);
   }
+  /* Wide screens: the time button sits at the bottom-left, so its menu opens to the right of it. */
+  @media (min-width: 1100px) {
+    .timebar {
+      justify-content: flex-start;
+    }
+    .tpop {
+      left: 0;
+      transform: none;
+    }
+  }
 </style>

@@ -161,7 +161,7 @@
     </div>
     <h4><span>Key items</span><span>Rate</span></h4>
     <ul>
-      {#each f.stations.filter((s) => s.cargo) as s (s.id)}
+      {#each f.stations.filter((s, i, a) => s.cargo && a.findIndex((x) => x.cargo === s.cargo) === i) as s (s.id)}
         <li>
           <span class="tile sm"><Package size={14} /></span>
           <span class="nm">{s.cargo}</span>

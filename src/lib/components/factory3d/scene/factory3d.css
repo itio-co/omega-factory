@@ -128,6 +128,28 @@
   .hud-top > * {
     pointer-events: auto;
   }
+  /* The top bar: one white strip across the screen, brand at the left, tools at the right. */
+  .hud-top {
+    top: 0;
+    left: 0;
+    right: 0;
+    height: calc(env(safe-area-inset-top) + 56px);
+    padding: env(safe-area-inset-top) 10px 0;
+    background: var(--card);
+    border-bottom: 1px solid var(--line);
+    pointer-events: auto;
+  }
+  .hud-top .brand,
+  .hud-top .tools {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .hud-top .seg {
+    border: 0;
+    background: var(--track);
+    box-shadow: none;
+  }
   .brand,
   .seg,
   .tools,
@@ -376,6 +398,7 @@
       bottom: calc(var(--bottom-h, 0px) + 14px);
       width: 340px;
       border-radius: var(--r-card);
+      box-shadow: var(--shadow);
       transform: translateX(120%);
     }
     .sheet.open {
@@ -893,3 +916,105 @@
 .building .tag {
   pointer-events: none !important;
 }
+/* Status tags (Running / Bottleneck / Starved / Idle) shared by the console chrome. */
+.f3d .pill {
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.f3d .pill.ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.f3d .pill.warn {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.f3d .pill.bad {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+.f3d .pill.idle {
+  background: var(--line-2);
+  color: var(--muted);
+}
+/* Wide screens: a station sheet sits in the right panel slot (the Place panel's), above the station table. */
+@media (min-width: 1100px) {
+  .f3d .sheet {
+    top: calc(env(safe-area-inset-top) + 64px);
+    right: 10px;
+    bottom: auto;
+    max-height: calc(100dvh - 64px - 280px);
+  }
+}
+/* ---- nuri 3D labels (scene) ---- */
+/* The yard theme is the default scene: the page behind the canvas matches its snowy ground. */
+.f3d {
+  background: #eef1f6;
+}
+/* Yard tags: a small white rounded tag, status dot, name, then a status word. */
+.f3d .tag {
+  max-width: 280px;
+  gap: 5px;
+  padding: 3px 7px 3px 6px;
+  border: 1px solid #e7eaf2;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow:
+    0 1px 2px rgba(18, 25, 51, 0.06),
+    0 4px 12px rgba(30, 45, 110, 0.1);
+  color: #121933;
+  font-size: 11px;
+  font-weight: 700;
+}
+.f3d .tag i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.f3d .tag .st {
+  flex: none;
+  margin-left: 2px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 600;
+  line-height: 15px;
+}
+.f3d .tag .st-running,
+.f3d .tag .st-online {
+  background: #e3f7ea;
+  color: #16a34a;
+}
+.f3d .tag .st-bottleneck {
+  background: #fef2dc;
+  color: #d97706;
+}
+.f3d .tag .st-starved {
+  background: #fde7e7;
+  color: #dc2626;
+}
+.f3d .tag .st-idle {
+  background: #f0f2f7;
+  color: #8c95ac;
+}
+/* Belt rate tags: the same tag, compact, with tabular digits. */
+.f3d .tag.ratelabel {
+  padding: 1px 5px 1px 4px;
+  gap: 3px;
+  border-radius: 5px;
+  color: #3b4461;
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.f3d .tag.ratelabel i {
+  width: 6px;
+  height: 6px;
+}
+/* ---- end nuri 3D labels ---- */

@@ -1,10 +1,61 @@
-export type ThemeId = 'diorama' | 'skylab';
+export type ThemeId = 'nuri' | 'diorama' | 'skylab';
 export type Theme = {
   id: ThemeId;
   name: string;
   sun: { color: string; intensity: number };
   hemi: { sky: string; ground: string; intensity: number };
   colors: Record<string, string>;
+};
+
+// A bright, clean logistics-yard look (snowy pale ground, white buildings with blue structural trim, slate and steel).
+const nuri: Theme = {
+  id: 'nuri',
+  name: 'Yard',
+  sun: { color: '#ffffff', intensity: 2.7 },
+  hemi: { sky: '#f4f7ff', ground: '#c7d0e2', intensity: 1.35 },
+  colors: {
+    bg: '#eef1f6',
+    slab: '#f6f7fa',
+    slabSide: '#dde2ea',
+    floor: '#ffffff',
+    grid: '#eef1f6',
+    planeA: '#fbfcfd',
+    planeB: '#f5f7fa',
+    planeC: '#eff2f7',
+    corridor: '#e4e8ef',
+    gridLine: '#d8dde7',
+    route: '#6b7488',
+    dark: '#4b5875',
+    light: '#ffffff',
+    metal: '#c3cad6',
+    glass: '#cfe0ff',
+    accent: '#2f55e6',
+    glow: '#ff9a3d',
+    a1: '#2f55e6',
+    a2: '#5b7bff',
+    a3: '#e9edf3',
+    leaf: '#9db8a0',
+    trunk: '#8a7a66',
+    ring: '#2f55e6',
+    modeRoad: '#d9791f',
+    modeSea: '#1f56c4',
+    modeRail: '#7b3fd1',
+    modeAir: '#e63a6a',
+    ore: '#c08457',
+    ingot: '#7d96ff',
+    plate: '#8aa0b8',
+    gear: '#9a85b8',
+    frame: '#3dbf8a',
+    ocean: '#c9dcf2',
+    landA: '#f7f8fb',
+    landB: '#eaf1ec',
+    landC: '#f3efe8',
+    landD: '#eceff7',
+    border: '#2f55e6',
+    regionLine: '#b8c2d6',
+    hl: '#2f55e6',
+    atmos: '#e3ecff',
+  },
 };
 
 // Guideline look: off-white ground, 2–3 main colours, one bright accent.
@@ -109,18 +160,20 @@ const skylab: Theme = {
   },
 };
 
-export const THEMES: Record<ThemeId, Theme> = { diorama, skylab };
+export const THEMES: Record<ThemeId, Theme> = { nuri, diorama, skylab };
+const isTheme = (v: string | null): v is ThemeId =>
+  v === 'nuri' || v === 'diorama' || v === 'skylab';
 const KEY = 'omega-demo-theme';
 export function loadThemeId(): ThemeId {
   const q = new URLSearchParams(location.search).get('theme');
-  if (q === 'diorama' || q === 'skylab') return q;
+  if (isTheme(q)) return q;
   try {
     const saved = localStorage.getItem(KEY);
-    if (saved === 'diorama' || saved === 'skylab') return saved;
+    if (isTheme(saved)) return saved;
   } catch {
     /* storage blocked */
   }
-  return 'diorama';
+  return 'nuri';
 }
 export function saveThemeId(id: ThemeId) {
   try {

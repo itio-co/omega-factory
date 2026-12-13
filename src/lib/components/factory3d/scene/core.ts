@@ -604,7 +604,8 @@ export class Hud {
       stage.invalidate();
     };
     (top.querySelector('[data-act=theme]') as HTMLButtonElement).onclick = () => {
-      stage.setTheme(stage.theme.id === 'diorama' ? 'skylab' : 'diorama');
+      const ids = Object.keys(THEMES) as ThemeId[];
+      stage.setTheme(ids[(ids.indexOf(stage.theme.id) + 1) % ids.length]);
       this.toast(stage.theme.name);
     };
     (top.querySelector('[data-act=fit]') as HTMLButtonElement).onclick = () => stage.fit(true);
