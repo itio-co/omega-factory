@@ -876,14 +876,15 @@ export function startBoard(container: HTMLElement) {
       const [x, z] = portPoint(m, port);
       const side = isGate(m) ? (m.gate === 'inlet' ? 'east' : 'west') : portSide(m, port)!;
       const d = new THREE.Group();
+      // Local frame: +z points out of the station; the dock stands just inside the edge, above the belt.
       if (port.dir === 'in') {
-        d.add(part(G.rbox(0.5, 0.22, 0.2, 0.04), DOCK_WHITE, 0, 0.11, 0.06));
-        d.add(part(G.rbox(0.36, 0.06, 0.1, 0.02), DOCK_BLUE, 0, 0.24, 0.02));
+        d.add(part(G.rbox(0.58, 0.5, 0.16, 0.04), DOCK_WHITE, 0, 0.25, -0.1));
+        d.add(part(G.rbox(0.58, 0.08, 0.2, 0.03), DOCK_BLUE, 0, 0.54, -0.1));
+        d.add(part(G.rbox(0.34, 0.2, 0.05, 0.02), DOCK_BLUE, 0, 0.3, -0.005));
       } else {
-        d.add(part(G.rbox(0.5, 0.22, 0.2, 0.04), DOCK_BLUE, 0, 0.11, 0.06));
-        d.add(
-          part(G.rbox(0.16, 0.07, 0.1, 0.02), lamp(STATUS[word] ?? STATUS.Idle), 0, 0.25, 0.06),
-        );
+        d.add(part(G.rbox(0.58, 0.5, 0.16, 0.04), DOCK_BLUE, 0, 0.25, -0.1));
+        d.add(part(G.rbox(0.2, 0.09, 0.2, 0.03), lamp(STATUS[word] ?? STATUS.Idle), 0, 0.55, -0.1));
+        d.add(part(G.rbox(0.34, 0.2, 0.05, 0.02), DOCK_WHITE, 0, 0.3, -0.005));
       }
       d.rotation.y = FACING[side];
       // Several wall ports share the gate cell: step them along the wall.

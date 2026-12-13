@@ -68,13 +68,16 @@
   onMount(() => {
     let current: { dispose(): void } | null = null;
     let gen = 0;
+    let coreMod: typeof import('./scene/core') | null = null;
     const show = async (nav: Nav) => {
+      // A game Scenario stays on its one Floor Plan: no Place View, no World map. A navigation that is
+      // ignored must not take a generation, or it would cancel a rebuild already under way.
+      if (coreMod?.navLocked() && nav.mode !== 'floor') return;
       const my = ++gen;
-      const core = await import('./scene/core');
+      const core = (coreMod = await import('./scene/core'));
       // A newer show() started while this one awaited: it owns the stage now (a late older call would remove
       // the newer #stage and leave the board drawing into a detached div: a blank scene on phones).
       if (my !== gen) return;
-      // A game Scenario stays on its one Floor Plan: no Place View, no World map.
       if (core.navLocked() && nav.mode !== 'floor') return;
       current?.dispose();
       current = null;
