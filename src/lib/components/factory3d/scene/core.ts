@@ -448,9 +448,11 @@ export class Stage {
         x <= w &&
         y >= 0 &&
         y <= h;
-      l.el.style.opacity = visible ? '1' : '0';
-      l.el.style.pointerEvents = visible ? '' : 'none';
       if (visible) shown.push({ l, x, y, z: this.v.z });
+      else {
+        l.el.style.opacity = '0';
+        l.el.style.pointerEvents = 'none';
+      }
     }
     // Declutter: stations first, then nearer ones; a label that would cover one already placed stays hidden
     // (it still shows when its station is tapped), so two labels never overlap. A label near a side edge is
@@ -458,19 +460,22 @@ export class Stage {
     shown.sort((a, b) => a.l.prio - b.l.prio || a.z - b.z);
     const placed: [number, number, number, number][] = [];
     const M = 4;
-    for (const { l, x, y: y0 } of shown) {
-      const lw = Math.min(l.el.offsetWidth || 90, w - 2 * M),
-        lh = l.el.offsetHeight || 22;
+    // Read every size first, then write each label once: a style write between reads restarts the fade, and
+    // a label written visible then hidden in one frame would flicker over the one it yields to.
+    const sizes = shown.map(({ l }) => [l.el.offsetWidth || 90, l.el.offsetHeight || 22]);
+    shown.forEach(({ l, x, y: y0 }, i) => {
+      const lw = Math.min(sizes[i][0], w - 2 * M),
+        lh = sizes[i][1];
       const cx = Math.min(Math.max(x, lw / 2 + M), w - lw / 2 - M);
       const y = Math.max(y0, lh + M);
       l.el.style.transform =
         'translate(' + cx.toFixed(1) + 'px,' + y.toFixed(1) + 'px) translate(-50%, -100%)';
       const r: [number, number, number, number] = [cx - lw / 2, y - lh, cx + lw / 2, y];
-      if (placed.some((p) => r[0] < p[2] && p[0] < r[2] && r[1] < p[3] && p[1] < r[3])) {
-        l.el.style.opacity = '0';
-        l.el.style.pointerEvents = 'none';
-      } else placed.push(r);
-    }
+      const hidden = placed.some((p) => r[0] < p[2] && p[0] < r[2] && r[1] < p[3] && p[1] < r[3]);
+      l.el.style.opacity = hidden ? '0' : '1';
+      l.el.style.pointerEvents = hidden ? 'none' : '';
+      if (!hidden) placed.push(r);
+    });
   }
 
   private perfReadout() {
