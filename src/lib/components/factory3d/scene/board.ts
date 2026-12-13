@@ -3,8 +3,10 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { ACTIVE } from '../../../game/model/active';
 import { stationLoad, steadyState } from '../../../game/model/line';
 import { applyOverrides } from '../../../game/model/scope';
+import { portOf, portPoint, portSide } from '../../../game/model/layoutRules';
 import {
   rotated,
+  routeVia,
   tryPending,
   type Cell,
   type Pending,
@@ -813,6 +815,7 @@ export function startBoard(container: HTMLElement) {
   };
   // Same rule as the UI panels: Bottleneck (the line's bottleneck), Starved, Running (moving), else Idle.
   const lineStations = new Map(lineNow.stations.map((x) => [x.id, x]));
+  const statusOf = new Map<string, string>();
   for (const [id, el] of stationTags) {
     const m = built.get(id)!.m;
     const base = id.split('~')[0];
@@ -829,12 +832,77 @@ export function startBoard(container: HTMLElement) {
               : ls.rate > 1e-9
                 ? 'Running'
                 : 'Idle';
+    statusOf.set(id, word);
     const st = document.createElement('em');
     st.className = 'st st-' + word.toLowerCase();
     st.textContent = word;
     el.appendChild(st);
     (el.querySelector('i') as HTMLElement).style.background = STATUS[word];
   }
+
+  const ANCHOR_MAT = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 });
+  const ANCHOR_RIM = new THREE.MeshStandardMaterial({ color: '#2563eb', roughness: 0.4 });
+  /** An anchor pin: a white disc with a blue rim (bigger as a handle on the belt being edited). */
+  const anchorPin = (x: number, z: number, r: number) => {
+    const g = new THREE.Group();
+    g.add(part(G.cyl(r, r, 0.08, 20), ANCHOR_RIM, 0, 0, 0, false));
+    g.add(part(G.cyl(r * 0.62, r * 0.62, 0.1, 20), ANCHOR_MAT, 0, 0.02, 0, false));
+    g.position.set(x, BELT_Y + 0.14, z);
+    return g;
+  };
+  // Ports: a dock on the footprint edge where each belt attaches. Inputs are white with a blue lip facing in;
+  // outputs are blue with a lamp in the station's status colour. Wall ports sit at the gate cell.
+  const docks = new THREE.Group();
+  const DOCK_WHITE = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.45 });
+  const DOCK_BLUE = new THREE.MeshStandardMaterial({ color: '#2563eb', roughness: 0.4 });
+  const lampMat = new Map<string, THREE.MeshStandardMaterial>();
+  const lamp = (c: string) =>
+    lampMat.get(c) ??
+    lampMat
+      .set(c, new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.6 }))
+      .get(c)!;
+  const FACING: Record<string, number> = {
+    north: Math.PI,
+    east: Math.PI / 2,
+    south: 0,
+    west: -Math.PI / 2,
+  };
+  const live = (id: string) =>
+    lineNow.belts.some((b) => (b.from === id || b.to === id) && b.rate > 1e-9);
+  for (const m of MACHINES) {
+    const word =
+      statusOf.get(m.id) ?? (live(m.id) ? 'Running' : m.kind === 'power' ? 'Online' : 'Idle');
+    (m.ports ?? []).forEach((port, k) => {
+      const [x, z] = portPoint(m, port);
+      const side = isGate(m) ? (m.gate === 'inlet' ? 'east' : 'west') : portSide(m, port)!;
+      const d = new THREE.Group();
+      if (port.dir === 'in') {
+        d.add(part(G.rbox(0.5, 0.22, 0.2, 0.04), DOCK_WHITE, 0, 0.11, 0.06));
+        d.add(part(G.rbox(0.36, 0.06, 0.1, 0.02), DOCK_BLUE, 0, 0.24, 0.02));
+      } else {
+        d.add(part(G.rbox(0.5, 0.22, 0.2, 0.04), DOCK_BLUE, 0, 0.11, 0.06));
+        d.add(
+          part(G.rbox(0.16, 0.07, 0.1, 0.02), lamp(STATUS[word] ?? STATUS.Idle), 0, 0.25, 0.06),
+        );
+      }
+      d.rotation.y = FACING[side];
+      // Several wall ports share the gate cell: step them along the wall.
+      const step = isGate(m) ? (k - ((m.ports?.length ?? 1) - 1) / 2) * 0.55 : 0;
+      d.position.set(x, elevOf(m), z + step);
+      // Flattened into the docks group so compact() merges them into one mesh per material.
+      d.updateMatrix();
+      for (const c of [...d.children]) {
+        c.applyMatrix4(d.matrix);
+        c.castShadow = false;
+        docks.add(c);
+      }
+    });
+  }
+  root.add(compact(docks));
+  // Anchors on built belts: small pins where the belt's fixed waypoints are.
+  const pins = new THREE.Group();
+  for (const rt of ROUTES) for (const [x, z] of rt.anchors ?? []) pins.add(anchorPin(x, z, 0.17));
+  root.add(compact(pins));
 
   const PER = 4;
   const packets = new THREE.InstancedMesh(
@@ -1414,10 +1482,40 @@ export function startBoard(container: HTMLElement) {
     obj: THREE.Group | null;
     why: string | null;
     key: number;
+    /** The ports the ghost snapped to (kept while free), and the finger points they snap near. */
+    fromPort?: string;
+    toPort?: string;
+    nearFrom?: Cell;
+    nearTo?: Cell;
+    /** Fixed waypoints, in order: dropped while dragging, moved or removed on a built belt. */
+    anchors: Cell[];
+    /** The finger on the floor while the free end is not on a station yet. */
+    cursor: Cell | null;
   };
   let bg: BeltGhost | null = null;
   let bdrag: { id: number; end: 'from' | 'to' } | null = null;
+  // An anchor handle held: dragged, it moves; released without moving, it is removed.
+  let adrag: { id: number; i: number; moved: boolean; x: number; y: number } | null = null;
   let beltArmed = false;
+  // + 0: no -0 in saved anchors.
+  const half = (v: number) => Math.round(v * 2) / 2 + 0;
+  const floorCell = (x: number, y: number): Cell | null => {
+    const pt = floorAt(x, y, 0);
+    if (!pt) return null;
+    const I = INTERIOR;
+    const c: Cell = [half(pt.x), half(pt.z)];
+    return c[0] > I.x0 && c[0] < I.x1 && c[1] > I.z0 && c[1] < I.z1 ? c : null;
+  };
+  // An anchor cannot sit inside a station footprint.
+  const anchorOk = ([x, z]: Cell) =>
+    !MACHINES.some(
+      (m) =>
+        !isGate(m) &&
+        x > m.cell[0] &&
+        x < m.cell[0] + m.size[0] &&
+        z > m.cell[1] &&
+        z < m.cell[1] + m.size[1],
+    );
   const stationAt = (x: number, y: number): string | null => {
     ray.setFromCamera(ndc(x, y), stage.camera);
     for (const hit of ray.intersectObjects(stage.pickables, true)) {
@@ -1433,7 +1531,7 @@ export function startBoard(container: HTMLElement) {
       bd = 1.0;
     for (const m of MACHINES) {
       const dx = Math.max(m.cell[0] - pt.x, 0, pt.x - (m.cell[0] + m.size[0]));
-      const dz = Math.max(m.cell[1] - pt.y, 0, pt.y - (m.cell[1] + m.size[1]));
+      const dz = Math.max(m.cell[1] - pt.z, 0, pt.z - (m.cell[1] + m.size[1]));
       const d = Math.hypot(dx, dz);
       if (d < bd) {
         bd = d;
@@ -1452,25 +1550,47 @@ export function startBoard(container: HTMLElement) {
     clearBeltObj();
     bg = null;
     bdrag = null;
+    adrag = null;
     beltArmed = false;
     bar.hidden = true;
     container.classList.remove('ghosting');
     stage.invalidate();
   };
+  let lastCheck: ReturnType<typeof checkBelt> | null = null;
   const drawBeltGhost = () => {
     if (!bg) return;
     clearBeltObj();
     const L = layoutNow();
-    const c = checkBelt(L, ACTIVE, bg.from, bg.to, bg.replace);
+    const c = checkBelt(L, ACTIVE, bg.from, bg.to, bg.replace, {
+      fromPort: bg.fromPort,
+      toPort: bg.toPort,
+      nearFrom: bg.nearFrom,
+      nearTo: bg.nearTo,
+      anchors: bg.anchors,
+    });
+    lastCheck = c;
     bg.why = c.why;
+    if (c.fromPort) bg.fromPort = c.fromPort;
+    if (c.toPort) bg.toPort = c.toPort;
     let pts = c.pts;
-    if (!pts && bg.from && bg.to) {
-      const a = MACHINES.find((m) => m.id === bg!.from),
-        b = MACHINES.find((m) => m.id === bg!.to);
-      if (a && b) pts = [center(a), center(b)];
+    const a = MACHINES.find((m) => m.id === bg!.from);
+    const pa = a && portOf(a, bg.fromPort);
+    const start: Cell | null = a ? (pa ? portPoint(a, pa) : center(a)) : null;
+    if (!pts && start && !bg.to) {
+      // The free end follows the finger: from the output port through the anchors to the finger.
+      const path = [start, ...bg.anchors, ...(bg.cursor ? [bg.cursor] : [])];
+      pts = path.length > 1 ? routeVia(L, path) : null;
+      if (path.length > 1 && !pts) pts = path;
+      bg.why =
+        'Drop on a station input' + (bg.anchors.length ? '' : ', or release to drop an anchor');
     }
+    if (!pts && a && bg.to) {
+      const b = MACHINES.find((m) => m.id === bg!.to);
+      if (b) pts = [start ?? center(a), center(b)];
+    }
+    const g = new THREE.Group();
     if (pts && pts.length > 1) {
-      const tint = bg.why ? '#d0342c' : '#3aa655';
+      const tint = bg.why ? (bg.to ? '#d0342c' : '#2563eb') : '#3aa655';
       const mat = new THREE.MeshStandardMaterial({
         color: tint,
         emissive: tint,
@@ -1479,7 +1599,6 @@ export function startBoard(container: HTMLElement) {
         opacity: 0.55,
         depthWrite: false,
       });
-      const g = new THREE.Group();
       const v = pts.map(([x, z]) => new THREE.Vector3(x, BELT_Y + 0.05, z));
       v.forEach((pt, i) => {
         g.add(
@@ -1491,22 +1610,34 @@ export function startBoard(container: HTMLElement) {
         if (!i) return;
         const a = v[i - 1];
         const len = a.distanceTo(pt);
-        const alongX = a.z === pt.z;
+        if (len < 1e-6) return;
+        const alongX = Math.abs(a.z - pt.z) < 1e-6;
         const seg = new THREE.Mesh(
           alongX ? G.rbox(len, 0.18, 0.44, 0.06) : G.rbox(0.44, 0.18, len, 0.06),
           mat,
         );
+        // A leg still diagonal (the finger is between grid lines) is turned to face along it.
+        if (Math.abs(a.x - pt.x) > 1e-6 && Math.abs(a.z - pt.z) > 1e-6)
+          seg.rotation.y = -Math.atan2(pt.z - a.z, pt.x - a.x);
         seg.position.set((a.x + pt.x) / 2, pt.y, (a.z + pt.z) / 2);
         g.add(seg);
       });
-      root.add(g);
-      bg.obj = g;
     }
+    // Anchor handles: drag to move, tap to remove.
+    bg.anchors.forEach(([x, z], i) => {
+      const h = anchorPin(x, z, 0.3);
+      h.userData.anchor = i;
+      g.add(h);
+    });
+    root.add(g);
+    bg.obj = g;
     const ok = !bg.why && !!bg.from && !!bg.to;
     bar.dataset.state = ok ? 'valid' : 'invalid';
     q('ghost-accept').disabled = !ok;
     // The ghost shows only the reason when invalid; the rate label appears once the belt is built (owner, 2026-12-13).
-    const why = bg.why ?? '';
+    const why =
+      bg.why ??
+      (bg.anchors.length ? bg.anchors.length + ' anchors: drag to move, tap to remove' : '');
     q('ghost-why').textContent = why;
     q('ghost-rotate').hidden = true;
     q('ghost-remove').hidden = !bg.replace;
@@ -1536,12 +1667,21 @@ export function startBoard(container: HTMLElement) {
       Math.min(innerHeight - bottomH() - h - 6, y + 40).toFixed(0) +
       'px)';
   };
+  const freshGhost = (): BeltGhost => ({
+    from: null,
+    to: null,
+    obj: null,
+    why: null,
+    key: 0,
+    anchors: [],
+    cursor: null,
+  });
   const beginBeltTool = (e: PointerEvent | null) => {
     dropGhost();
     dropBelt();
     scopeState.panel = 'build';
     hud.close();
-    bg = { from: null, to: null, obj: null, why: null, key: 0 };
+    bg = freshGhost();
     stage.controls.enabled = false;
     beltArmed = true;
     container.classList.add('ghosting');
@@ -1555,28 +1695,132 @@ export function startBoard(container: HTMLElement) {
     hud.close();
     const rt = ROUTES.find((r) => beltKey(r.from, r.to) === key);
     if (!rt) return;
-    bg = { from: rt.from, to: rt.to, replace: key, obj: null, why: null, key: 0 };
+    bg = {
+      ...freshGhost(),
+      from: rt.from,
+      to: rt.to,
+      replace: key,
+      fromPort: rt.fromPort,
+      toPort: rt.toPort,
+      anchors: (rt.anchors ?? []).map((p) => [p[0], p[1]] as Cell),
+    };
     stage.controls.enabled = false;
     container.classList.add('ghosting');
     drawBeltGhost();
   };
   scopeState.beginBelt = beginBeltTool;
   const onBeltMove = (e: PointerEvent) => {
+    if (bg && adrag && e.pointerId === adrag.id) {
+      if (!adrag.moved && Math.hypot(e.clientX - adrag.x, e.clientY - adrag.y) < 8) return;
+      adrag.moved = true;
+      const c = floorCell(e.clientX, e.clientY);
+      const cur = bg.anchors[adrag.i];
+      if (c && anchorOk(c) && (c[0] !== cur[0] || c[1] !== cur[1])) {
+        bg.anchors = bg.anchors.map((p, i) => (i === adrag!.i ? c : p));
+        drawBeltGhost();
+      }
+      return;
+    }
     if (!bg || !bdrag || e.pointerId !== bdrag.id) return;
     const id = stationAt(e.clientX, e.clientY);
+    const pt = floorAt(e.clientX, e.clientY, 0);
+    const near: Cell | undefined = pt ? [pt.x, pt.z] : undefined;
     if (bdrag.end === 'to') {
       if (!bg.from) {
-        if (id) bg.from = id;
-      } else if (id && id !== bg.from) bg.to = id;
-    } else if (id && id !== bg.to) bg.from = id;
+        if (id) {
+          bg.from = id;
+          bg.nearFrom = near;
+        }
+      } else if (id && id !== bg.from) {
+        // Over a station: snap to its nearest free compatible input.
+        bg.to = id;
+        bg.nearTo = near;
+        bg.toPort = undefined;
+        bg.cursor = null;
+      } else if (!id) {
+        bg.to = null;
+        bg.toPort = undefined;
+        bg.cursor = near ? [near[0], near[1]] : null;
+      }
+    } else if (id && id !== bg.to) {
+      bg.from = id;
+      bg.nearFrom = near;
+      bg.fromPort = undefined;
+    }
     drawBeltGhost();
   };
   const onBeltUp = (e: PointerEvent) => {
+    if (bg && adrag && e.pointerId === adrag.id) {
+      // A tap on a handle removes the anchor.
+      if (!adrag.moved) bg.anchors = bg.anchors.filter((_, i) => i !== adrag!.i);
+      adrag = null;
+      drawBeltGhost();
+      return;
+    }
     if (!bdrag || e.pointerId !== bdrag.id) return;
     bdrag = null;
     // Released before reaching a station (for example right after tapping the Belt icon): stay armed.
     if (bg && !bg.from) return;
+    // Released on the floor with the free end loose: an anchor drops there and the belt goes on from it.
+    if (bg && bg.from && !bg.to && bg.cursor) {
+      const c: Cell = [half(bg.cursor[0]), half(bg.cursor[1])];
+      const last = bg.anchors.at(-1);
+      if (anchorOk(c) && (!last || last[0] !== c[0] || last[1] !== c[1]))
+        bg.anchors = [...bg.anchors, c];
+      bg.cursor = null;
+    }
     if (bg) drawBeltGhost();
+  };
+  /** The handle under a point (index), or -1. */
+  const anchorHit = (x: number, y: number) => {
+    if (!bg?.obj) return -1;
+    ray.setFromCamera(ndc(x, y), stage.camera);
+    for (const hit of ray.intersectObject(bg.obj, true)) {
+      let o: THREE.Object3D | null = hit.object;
+      while (o && o.userData.anchor === undefined) o = o.parent;
+      if (o) return o.userData.anchor as number;
+    }
+    const pt = floorAt(x, y, 0);
+    if (!pt) return -1;
+    let best = -1,
+      bd = 0.45;
+    bg.anchors.forEach(([ax, az], i) => {
+      const d = Math.hypot(pt.x - ax, pt.z - az);
+      if (d < bd) {
+        bd = d;
+        best = i;
+      }
+    });
+    return best;
+  };
+  /** Where on the routed ghost a new anchor goes: after the anchors the route passes before the point. */
+  const anchorSlot = (c: Cell) => {
+    const pts = lastCheck?.pts;
+    if (!bg || !pts) return bg?.anchors.length ?? 0;
+    const segOf = (p: Cell) => {
+      let best = 0,
+        bd = Infinity;
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const [ax, az] = pts[i],
+          [bx, bz] = pts[i + 1];
+        const t = Math.max(
+          0,
+          Math.min(
+            1,
+            ((p[0] - ax) * (bx - ax) + (p[1] - az) * (bz - az)) /
+              Math.max(1e-9, (bx - ax) ** 2 + (bz - az) ** 2),
+          ),
+        );
+        const d = Math.hypot(ax + (bx - ax) * t - p[0], az + (bz - az) * t - p[1]);
+        if (d < bd - 1e-9) {
+          bd = d;
+          best = i + t;
+        }
+      }
+      return best;
+    };
+    const at = segOf(c);
+    return bg.anchors.filter((p) => segOf(p) <= at).length;
   };
   globalThis.addEventListener?.('pointermove', onBeltMove);
   globalThis.addEventListener?.('pointerup', onBeltUp);
@@ -1586,23 +1830,34 @@ export function startBoard(container: HTMLElement) {
     (e) => {
       if (!bg || (e.pointerType === 'mouse' && e.button !== 0)) return;
       const id = stationAt(e.clientX, e.clientY);
-      if (beltArmed && !bg.from) {
+      const ai = anchorHit(e.clientX, e.clientY);
+      if (ai >= 0) {
+        adrag = { id: e.pointerId, i: ai, moved: false, x: e.clientX, y: e.clientY };
+      } else if (beltArmed && !bg.from) {
         if (!id) return;
         bg.from = id;
+        const pt = floorAt(e.clientX, e.clientY, 0);
+        bg.nearFrom = pt ? [pt.x, pt.z] : undefined;
         bdrag = { id: e.pointerId, end: 'to' };
       } else if (bg.from && bg.to) {
-        // Grab the end nearer the finger to drag the belt again.
+        // Grab the end nearer the finger to drag the belt again; press on the belt's middle to add an anchor.
         const pt = floorAt(e.clientX, e.clientY, 0);
         const a = MACHINES.find((m) => m.id === bg!.from),
           b = MACHINES.find((m) => m.id === bg!.to);
         if (!pt || !a || !b) return;
         const ca = center(a),
           cb = center(b);
-        const da = Math.hypot(pt.x - ca[0], pt.y - ca[1]),
-          db = Math.hypot(pt.x - cb[0], pt.y - cb[1]);
+        const da = Math.hypot(pt.x - ca[0], pt.z - ca[1]),
+          db = Math.hypot(pt.x - cb[0], pt.z - cb[1]);
         const onBelt = bg.obj ? ray.intersectObject(bg.obj, true).length > 0 : false;
         if (!onBelt && Math.min(da, db) > 1.6) return;
-        bdrag = { id: e.pointerId, end: da < db ? 'from' : 'to' };
+        const c: Cell = [half(pt.x), half(pt.z)];
+        if (onBelt && Math.min(da, db) > 1.6 && anchorOk(c)) {
+          const i = anchorSlot(c);
+          bg.anchors = [...bg.anchors.slice(0, i), c, ...bg.anchors.slice(i)];
+          adrag = { id: e.pointerId, i, moved: true, x: e.clientX, y: e.clientY };
+          drawBeltGhost();
+        } else bdrag = { id: e.pointerId, end: da < db ? 'from' : 'to' };
       } else if (bg.from) {
         bdrag = { id: e.pointerId, end: 'to' };
       } else return;
@@ -1634,8 +1889,8 @@ export function startBoard(container: HTMLElement) {
   q('ghost-accept').onclick = () => {
     if (bg) {
       if (bg.why || !bg.from || !bg.to) return;
-      const { from, to, replace } = bg;
-      void scopeState.addBelt(from, to, replace).then((why) => {
+      const { from, to, replace, fromPort, toPort, anchors } = bg;
+      void scopeState.addBelt(from, to, replace, { fromPort, toPort, anchors }).then((why) => {
         if (why) hud.toast(why);
       });
       return;
@@ -1757,10 +2012,28 @@ export function startBoard(container: HTMLElement) {
             }
           return out;
         };
-        const others = ROUTES.filter((r) => r !== rt).flatMap(samples);
+        // Away from the other belts and the stations (a tap there picks the station), not under a label.
+        const others = [
+          ...ROUTES.filter((r) => r !== rt).flatMap(samples),
+          ...[...built.values()].map((b) =>
+            toScreen(b.group.position.x, b.base + 0.4, b.group.position.z),
+          ),
+        ];
+        // The first thing a tap there picks must be this belt (a station in front of it would win).
+        const picks = (x: number, y: number) => {
+          if (document.elementFromPoint(x, y)?.tagName !== 'CANVAS') return false;
+          ray.setFromCamera(ndc(x, y), stage.camera);
+          for (const hit of ray.intersectObjects(stage.pickables, true)) {
+            let o: THREE.Object3D | null = hit.object;
+            while (o && !o.userData.pick) o = o.parent;
+            if (o) return o.userData.belt === key;
+          }
+          return false;
+        };
         let best: { x: number; y: number } | null = null,
           bd = -1;
         for (const pnt of samples(rt)) {
+          if (!picks(pnt.x, pnt.y)) continue;
           const d = Math.min(...others.map((o) => Math.hypot(o.x - pnt.x, o.y - pnt.y)), 1e9);
           if (d > bd) {
             bd = d;
@@ -1771,8 +2044,40 @@ export function startBoard(container: HTMLElement) {
       },
       beltGhost: () =>
         bg
-          ? { from: bg.from, to: bg.to, replace: bg.replace ?? null, why: bg.why, drawn: !!bg.obj }
+          ? {
+              from: bg.from,
+              to: bg.to,
+              replace: bg.replace ?? null,
+              why: bg.why,
+              drawn: !!bg.obj,
+              fromPort: bg.fromPort ?? null,
+              toPort: bg.toPort ?? null,
+              anchors: bg.anchors.map((p) => [...p]),
+              pts: lastCheck?.pts ?? null,
+            }
           : null,
+      // Ports of a station, on screen, with their grid points.
+      ports: (id: string) => {
+        const m = MACHINES.find((x) => x.id === id);
+        return (m?.ports ?? []).map((pt) => {
+          const [x, z] = portPoint(m!, pt);
+          return { id: pt.id, dir: pt.dir, cell: [x, z], ...toScreen(x, BELT_Y, z) };
+        });
+      },
+      // A built belt: its ports, anchors and route.
+      belt: (key: string) => {
+        const rt = ROUTES.find((r) => beltKey(r.from, r.to) === key);
+        return rt
+          ? {
+              fromPort: rt.fromPort ?? null,
+              toPort: rt.toPort ?? null,
+              anchors: rt.anchors ?? [],
+              pts: rt.pts,
+            }
+          : null;
+      },
+      // A grid point on screen (for anchors and floor taps).
+      at: (x: number, z: number) => toScreen(x, 0, z),
       belts: () => ROUTES.map((r) => beltKey(r.from, r.to)),
       beltAt: (key: string) => {
         const rt = ROUTES.find((r) => beltKey(r.from, r.to) === key);

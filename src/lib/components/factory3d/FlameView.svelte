@@ -7,7 +7,9 @@
   // Flame Profiling: bars are the nested System hierarchy, width is the chosen metric. Click a bar to zoom, click
   // the top bar to zoom out. The metrics are YAML content; the Scope and the active Scenario's overrides apply.
   let zoom = $state('world'),
-    chart = $state(false);
+    chart = $state(false),
+    // Folded to its header (phones: the bars would cover the board).
+    folded = $state(false);
   const metric = $derived(ACTIVE.metrics.find((m) => m.id === s.metric) ?? ACTIVE.metrics[0]);
   const sc = $derived(s.all.find((x) => x.id === s.scenarioId));
   // The Scenario's changes and the player's own (added machines) both count.
@@ -29,9 +31,16 @@
   const fmt = (v: number) => (v >= 100 ? v.toFixed(0) : v.toFixed(2));
 </script>
 
-<section class="flame" data-testid="flame" aria-label="Flame Profiling">
+<section class="flame" class:folded data-testid="flame" aria-label="Flame Profiling">
   <header>
-    <b>Flame</b>
+    <button
+      class="fold"
+      data-testid="flame-fold"
+      aria-expanded={!folded}
+      aria-label={folded ? 'Show the Flame bars' : 'Fold the Flame to its header'}
+      onclick={() => (folded = !folded)}
+      ><span aria-hidden="true">{folded ? '▸' : '▾'}</span> <b>Flame</b></button
+    >
     <label
       >Metric
       <select aria-label="Metric" bind:value={s.metric}>
@@ -44,7 +53,7 @@
     {#if sc?.overrides?.length}<span class="whatif">What-if: {sc.name ?? sc.id}</span>{/if}
     {#if root}<span class="tot">{root.name}: {fmt(root.value)} {metric?.unit ?? ''}</span>{/if}
   </header>
-  {#if rects.length > 1}
+  {#if folded}{:else if rects.length > 1}
     <div class="bars" style:height="{rows * 26}px">
       {#each rects as r (r.id)}
         <button
@@ -76,6 +85,32 @@
     box-shadow: var(--shadow);
     font-size: 12px;
     color: var(--ink);
+  }
+  .fold {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 28px;
+    padding: 0 6px 0 2px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--ink);
+    font: inherit;
+    cursor: pointer;
+  }
+  .fold:hover {
+    background: var(--line-2);
+  }
+  .folded header {
+    margin-bottom: 0;
+  }
+  /* Phones: a shorter panel, so the board keeps most of the screen. */
+  @media (max-width: 640px) {
+    .flame {
+      max-height: min(17vh, 150px);
+      padding: 6px 8px 8px;
+    }
   }
   header {
     display: flex;

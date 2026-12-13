@@ -335,6 +335,8 @@ export class Stage {
         import('three/examples/jsm/postprocessing/GTAOPass.js'),
         import('three/examples/jsm/postprocessing/OutputPass.js'),
       ]);
+      // The board may have been replaced while the passes loaded.
+      if (this.disposed) return;
       const w = this.container.clientWidth,
         h = this.container.clientHeight;
       const composer = new EffectComposer(this.renderer);
@@ -435,23 +437,35 @@ export class Stage {
       l.obj.getWorldPosition(this.v);
       this.v.y += l.lift * l.obj.scale.y;
       this.v.project(this.camera);
-      const visible = this.v.z < 1 && l.obj.visible && l.obj.scale.y > 0.6;
       const x = (this.v.x * 0.5 + 0.5) * w,
         y = (-this.v.y * 0.5 + 0.5) * h;
+      // A label whose point is off the stage is hidden, not clipped at the edge.
+      const visible =
+        this.v.z < 1 &&
+        l.obj.visible &&
+        l.obj.scale.y > 0.6 &&
+        x >= 0 &&
+        x <= w &&
+        y >= 0 &&
+        y <= h;
       l.el.style.opacity = visible ? '1' : '0';
-      l.el.style.transform =
-        'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) translate(-50%, -100%)';
-      l.el.style.pointerEvents = '';
+      l.el.style.pointerEvents = visible ? '' : 'none';
       if (visible) shown.push({ l, x, y, z: this.v.z });
     }
     // Declutter: stations first, then nearer ones; a label that would cover one already placed stays hidden
-    // (it still shows when its station is tapped), so two labels never overlap.
+    // (it still shows when its station is tapped), so two labels never overlap. A label near a side edge is
+    // slid inside the stage (phones: no "ut" or "Circ…" cut at the edge).
     shown.sort((a, b) => a.l.prio - b.l.prio || a.z - b.z);
     const placed: [number, number, number, number][] = [];
-    for (const { l, x, y } of shown) {
-      const lw = l.el.offsetWidth || 90,
+    const M = 4;
+    for (const { l, x, y: y0 } of shown) {
+      const lw = Math.min(l.el.offsetWidth || 90, w - 2 * M),
         lh = l.el.offsetHeight || 22;
-      const r: [number, number, number, number] = [x - lw / 2, y - lh, x + lw / 2, y];
+      const cx = Math.min(Math.max(x, lw / 2 + M), w - lw / 2 - M);
+      const y = Math.max(y0, lh + M);
+      l.el.style.transform =
+        'translate(' + cx.toFixed(1) + 'px,' + y.toFixed(1) + 'px) translate(-50%, -100%)';
+      const r: [number, number, number, number] = [cx - lw / 2, y - lh, cx + lw / 2, y];
       if (placed.some((p) => r[0] < p[2] && p[0] < r[2] && r[1] < p[3] && p[1] < r[3])) {
         l.el.style.opacity = '0';
         l.el.style.pointerEvents = 'none';

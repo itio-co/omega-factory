@@ -138,7 +138,7 @@ export function portPoint(m: Machine, p: Port): [number, number] {
   const [x0, z0] = m.cell,
     x1 = x0 + m.size[0],
     z1 = z0 + m.size[1];
-  const h = (v: number) => Math.round(v * 2) / 2;
+  const h = (v: number) => Math.round(v * 2) / 2 + 0;
   const t = p.at;
   if (side === 'north') return [h(x0 + t * (x1 - x0)), z0];
   if (side === 'east') return [x1, h(z0 + t * (z1 - z0))];
