@@ -145,10 +145,17 @@
     padding: 0 12px 0 6px;
     border-radius: 12px;
     font-weight: 800;
-    font-size: 15px;
+    font-size: 14px;
     letter-spacing: -0.01em;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .brand span {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .brand b {
+    flex: none;
     display: grid;
     place-items: center;
     width: 28px;
@@ -167,7 +174,7 @@
   .seg a {
     display: grid;
     place-items: center;
-    width: 40px;
+    width: 36px;
     border-radius: 8px;
     color: var(--muted);
   }
@@ -383,6 +390,12 @@
   }
   @media (max-width: 380px) {
     .brand span {
+      display: none;
+    }
+  }
+  /* With the three page keys, a narrow phone has no room for the page name: the lit key names it. */
+  @media (max-width: 460px) {
+    .hud-top:has(.seg a:nth-child(3)) .brand span {
       display: none;
     }
   }
