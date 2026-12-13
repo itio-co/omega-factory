@@ -83,8 +83,11 @@ test('a ghost belt has no items; Accept gives it items', async ({ page }) => {
     await page.waitForTimeout(500);
   };
   const items = () => f3d<Items>(page, 'beltItems');
+  // Settle as the belts spec does: a tap that lands before Build has settled is lost.
+  await page.waitForTimeout(1500);
   await page.getByTestId('build-toggle').click();
   await expect(page.getByTestId('palette-belt')).toBeVisible();
+  await page.waitForTimeout(800);
   // Remove the cable belt from the plan through the ghost tool's Remove, then draw it again.
   const picked = () =>
     f3d<{ replace: string | null } | null>(page, 'beltGhost').then((g) => g?.replace ?? null);
@@ -93,6 +96,7 @@ test('a ghost belt has no items; Accept gives it items', async ({ page }) => {
     const pt = await f3d<Pt>(page, 'beltPick', 'cable>circuit');
     await touch('touchStart', pt);
     await touch('touchEnd');
+    await page.waitForTimeout(500);
     await expect.poll(picked, { timeout: 3000 }).toBe('cable>circuit');
   }).toPass({ timeout: 30000 });
   await page.getByTestId('ghost-remove').dispatchEvent('click');
