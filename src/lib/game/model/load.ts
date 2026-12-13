@@ -37,8 +37,10 @@ import {
   type SystemT,
   type WorldT,
   type CargoT,
+  type MachineModelT,
 } from './schema';
 import { layoutIssues, layoutOf, type Layout } from './layoutRules';
+import { isAOf, withPorts } from './ports';
 import { withCount } from './names';
 import { systemIssues, type Cat, type KindInfo, type Mor, type Obj } from './category';
 
@@ -53,6 +55,8 @@ export type Issue = {
 export type Model = {
   kinds: Map<string, KindInfo>;
   kindTree: FlowKindIn[];
+  /** Ports per machine model kind. */
+  models: MachineModelT[];
   cargo: CargoT[];
   externals: { id: string; name: string; kinds: string[] }[];
   systems: SystemT[];
@@ -69,6 +73,7 @@ export type Model = {
 export type Source = { name: string; text: string };
 const SECTIONS = [
   'flowKinds',
+  'models',
   'cargo',
   'externals',
   'systems',
@@ -387,6 +392,105 @@ function rules(m: Omit<Model, 'C' | 'layout'>, layout: Layout, C: Cat): Issue[] 
   f.chain.forEach(
     (c, i) => compIds.has(c) || e('chain names unknown component ' + c, ['factory', 'chain', i]),
   );
+  // Ports: per model kind, unique ids, known kinds, a side on every machine that is not a wall port.
+  const known = (k: string) => cargoIds.has(k) || m.kinds.has(k);
+  m.models.forEach((mm, i) => {
+    if (m.models.findIndex((x) => x.id === mm.id) !== i)
+      e('duplicate model ' + mm.id, ['models', i]);
+    const pids = new Set<string>();
+    mm.ports.forEach((p, j) => {
+      const P = ['models', i, 'ports', j];
+      if (pids.has(p.id)) e(mm.id + ': duplicate port ' + p.id, P);
+      pids.add(p.id);
+      if (p.kind && !known(p.kind)) e(mm.id + ': port ' + p.id + ' has unknown kind ' + p.kind, P);
+    });
+  });
+  if (m.models.length)
+    f.components.forEach((c, i) => {
+      const mm = m.models.find((x) => x.id === c.model);
+      if (!mm)
+        return e(c.id + ': model ' + c.model + ' has no ports in models', [
+          'factory',
+          'components',
+          i,
+        ]);
+      if (!c.gate)
+        mm.ports.forEach((p, j) => {
+          if (!p.side)
+            e(c.model + ': port ' + p.id + ' needs a side (only wall ports have none)', [
+              'models',
+              m.models.indexOf(mm),
+              'ports',
+              j,
+            ]);
+        });
+    });
+  const isA = isAOf(m);
+  f.flows.forEach((fl, i) => {
+    const A = f.components.find((c) => c.id === fl.from),
+      B = f.components.find((c) => c.id === fl.to);
+    const ends = [
+      [A, fl.fromPort, 'out', 'fromPort'],
+      [B, fl.toPort, 'in', 'toPort'],
+    ] as const;
+    for (const [c, pid, dir, key] of ends) {
+      if (!pid) continue;
+      const port = c && m.models.find((x) => x.id === c.model)?.ports.find((p) => p.id === pid);
+      const P = ['factory', 'flows', i, key];
+      if (!port)
+        e('flow ' + fl.from + '->' + fl.to + ': ' + (c?.id ?? '?') + ' has no port ' + pid, P);
+      else if (port.dir !== dir)
+        e('flow ' + fl.from + '->' + fl.to + ': port ' + pid + ' is not an ' + dir + 'put', P);
+      else if (port.kind && port.kind !== fl.cargo && !isA(fl.cargo, port.kind))
+        e(
+          'flow ' +
+            fl.from +
+            '->' +
+            fl.to +
+            ': port ' +
+            pid +
+            ' takes ' +
+            port.kind +
+            ', not ' +
+            fl.cargo,
+          P,
+        );
+    }
+  });
+  // Every belt ends at a port, and no port takes more belts than it has room for.
+  const used = new Map<string, number>();
+  layout.routes.forEach((r) => {
+    const A = layout.machines.find((x) => x.id === r.from);
+    const fi = f.flows.findIndex((x) => x.from === r.from && x.to === r.to);
+    if (A?.ports && (!r.fromPort || !r.toPort))
+      e(
+        'belt ' +
+          r.from +
+          '->' +
+          r.to +
+          ' has no compatible ' +
+          (r.fromPort ? 'input' : 'output') +
+          ' port',
+        ['factory', 'flows', fi],
+      );
+    for (const [mid, pid] of [
+      [r.from, r.fromPort],
+      [r.to, r.toPort],
+    ] as const) {
+      if (!pid) continue;
+      const k = mid + '/' + pid;
+      used.set(k, (used.get(k) ?? 0) + 1);
+      const cap =
+        layout.machines.find((x) => x.id === mid)?.ports?.find((p) => p.id === pid)?.belts ??
+        Infinity;
+      if (used.get(k) === cap + 1)
+        e(mid + ': port ' + pid + ' takes ' + cap + ' belt(s), more are attached', [
+          'factory',
+          'flows',
+          fi,
+        ]);
+    }
+  });
   const placeKind = (t: string) => m.world.placeKinds.find((k) => k.id === t);
   if (!m.world.sites.some((s) => s.id === f.site && placeKind(s.type)?.inside === 'board'))
     e('factory site ' + f.site + ' is not a Place with an inside board in the world', [
@@ -1080,6 +1184,7 @@ export function load(sources: Source[]): { model: Model | null; issues: Issue[] 
   const base = {
     kinds,
     kindTree: merged.flowKinds!,
+    models: merged.models ?? [],
     cargo: merged.cargo!,
     externals: merged.externals ?? [],
     systems: merged.systems ?? [],
@@ -1097,7 +1202,7 @@ export function load(sources: Source[]): { model: Model | null; issues: Issue[] 
     },
     world: merged.world!,
   };
-  const layout = layoutOf(base.factory, isMatter);
+  const layout = withPorts(layoutOf(base.factory, isMatter), base.models, isAOf(base));
   const C = buildCategory(base);
   for (const i of rules(base, layout, C)) {
     const sec = i.path?.[0] as Sec | undefined;

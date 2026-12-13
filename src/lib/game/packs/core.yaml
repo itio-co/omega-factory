@@ -93,3 +93,38 @@ systems:
     kpis: [utilisation, stock cover]
     horizon: 1 week
     view: board
+# Ports: where belts attach on each machine model kind. side is at rot 0 and turns with the machine; at is
+# 0..1 clockwise along the side (north runs west to east); kind limits what the port takes; belts is how many
+# belts may share it. Wall ports (the Unload/Load Port) have no side: they sit at the gate cell.
+models:
+  - id: import
+    ports:
+      - { id: out, dir: out, kind: matter, belts: 8 }
+  - id: export
+    ports:
+      - { id: in, dir: in, kind: matter, belts: 8 }
+  - id: storage
+    ports:
+      - { id: in, dir: in, side: west, kind: matter, belts: 2 }
+      - { id: out, dir: out, side: east, kind: matter, belts: 4 }
+  - id: buffer
+    ports:
+      - { id: in, dir: in, side: west, kind: matter, belts: 2 }
+      - { id: out, dir: out, side: east, kind: matter, belts: 4 }
+  - id: smelter
+    ports:
+      - { id: in, dir: in, side: west, kind: matter, belts: 2 }
+      - { id: out, dir: out, side: east, kind: matter, belts: 4 }
+  - id: press
+    ports:
+      - { id: in, dir: in, side: west, kind: matter, belts: 2 }
+      - { id: out, dir: out, side: east, kind: matter, belts: 4 }
+  - id: assembler
+    ports:
+      - { id: in-a, dir: in, side: west, kind: matter }
+      - { id: in-b, dir: in, side: north, at: 0.25, kind: matter }
+      - { id: in-c, dir: in, side: south, at: 0.75, kind: matter }
+      - { id: out, dir: out, side: east, kind: matter, belts: 4 }
+  - id: power
+    ports:
+      - { id: feed, dir: in, side: north, kind: energy }

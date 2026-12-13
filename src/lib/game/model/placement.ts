@@ -5,7 +5,16 @@
  * overrides on top of the model: the model itself is never touched.
  */
 import type { Model } from './load';
-import { isGate, layoutIssues, sectionRect, type Layout, type Machine } from './layoutRules';
+import {
+  isGate,
+  layoutIssues,
+  portOf,
+  portPoint,
+  sectionRect,
+  type Belt,
+  type Layout,
+  type Machine,
+} from './layoutRules';
 import { applyOverrides, type ScenarioT } from './scope';
 import { stripCount, withCount } from './names';
 import { applyBeltEdits } from './belts';
@@ -24,8 +33,18 @@ export type Edits = {
   moves: Record<string, Cell>;
   rots?: Record<string, Rot>;
   added?: Added[];
-  /** Belts the player drew (from > to, the item they carry). */
-  belts?: { from: string; to: string; res: string }[];
+  /**
+   * Belts the player drew (from > to, the item they carry), from an output port through fixed anchors to an
+   * input port. Saves from before ports have no ports: the nearest free compatible ones are used.
+   */
+  belts?: {
+    from: string;
+    to: string;
+    res: string;
+    fromPort?: string;
+    toPort?: string;
+    anchors?: Cell[];
+  }[];
   /** Belts the player removed, as 'from>to'. */
   cut?: string[];
 };
@@ -45,7 +64,10 @@ export function normEdits(e: Partial<Edits> | null | undefined): Edits {
     moves: { ...(e?.moves ?? {}) },
     rots: { ...(e?.rots ?? {}) },
     added: (e?.added ?? []).map((a) => ({ ...a, cell: [a.cell[0], a.cell[1]] as Cell })),
-    belts: (e?.belts ?? []).map((b) => ({ ...b })),
+    belts: (e?.belts ?? []).map((b) => ({
+      ...b,
+      ...(b.anchors ? { anchors: b.anchors.map((a) => [a[0], a[1]] as Cell) } : {}),
+    })),
     cut: [...(e?.cut ?? [])],
   };
 }
@@ -204,21 +226,20 @@ class Heap {
   }
 }
 
-/** Belt from station a to station b, orthogonal, on the half-cell lattice, around every solid footprint. */
-export function routeBelt(L: Layout, a: Machine, b: Machine): Cell[] | null {
+/**
+ * The orthogonal A* on the half-cell lattice, around every solid footprint, from any of the src lattice keys to
+ * any of the dst keys (open: keys on the wall that may be used, the gate cells). Each turn costs extra, so runs
+ * stay straight. Returns the points with the middle of straight runs dropped.
+ */
+function search(L: Layout, src: number[], dst: Set<number>, open: number[]): Cell[] | null {
   const I = L.interior;
   const NX = (I.x1 - I.x0) * 2 + 1,
     NZ = (I.z1 - I.z0) * 2 + 1;
   const solids = L.machines.filter((m) => !isGate(m)).map((m) => fp(m, m.cell));
   const at = (ix: number, iz: number): Cell => [I.x0 + ix / 2, I.z0 + iz / 2];
-  const gateKey = (m: Machine) =>
-    isGate(m) ? (m.cell[0] - I.x0) * 2 * NZ + (m.cell[1] - I.z0) * 2 : -1;
-  const aGate = gateKey(a),
-    bGate = gateKey(b);
   const free = (ix: number, iz: number) => {
     if (ix < 0 || iz < 0 || ix >= NX || iz >= NZ) return false;
-    const key = ix * NZ + iz;
-    if (key === aGate || key === bGate) return true;
+    if (open.includes(ix * NZ + iz)) return true;
     if (ix === 0 || iz === 0 || ix === NX - 1 || iz === NZ - 1) return false;
     const [x, z] = at(ix, iz);
     return !solids.some((r) => strictlyIn(x, z, r));
@@ -228,20 +249,13 @@ export function routeBelt(L: Layout, a: Machine, b: Machine): Cell[] | null {
       z = I.z0 + (j1 + j2) / 4;
     return !solids.some((r) => strictlyIn(x, z, r));
   };
-  const ends = (m: Machine): number[] => {
-    if (isGate(m)) return [gateKey(m)];
-    const f = fp(m, m.cell),
-      out: number[] = [];
-    for (let x = f.x0; x <= f.x1; x += 0.5)
-      for (const z of [f.z0, f.z1])
-        out.push(Math.round((x - I.x0) * 2) * NZ + Math.round((z - I.z0) * 2));
-    for (let z = f.z0 + 0.5; z < f.z1; z += 0.5)
-      for (const x of [f.x0, f.x1])
-        out.push(Math.round((x - I.x0) * 2) * NZ + Math.round((z - I.z0) * 2));
-    return out.filter((k) => free(Math.floor(k / NZ), k % NZ));
+  // Running along a footprint edge looks like the belt is on the machine: it costs more than half a cell aside.
+  const hug = (ix: number, iz: number) => {
+    const [x, z] = at(ix, iz);
+    return solids.some((r) => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1);
   };
-  const src = ends(a),
-    dst = new Set(ends(b));
+  src = src.filter((k) => free(Math.floor(k / NZ), k % NZ));
+  dst = new Set([...dst].filter((k) => free(Math.floor(k / NZ), k % NZ)));
   if (!src.length || !dst.size) return null;
   const D = [
     [1, 0],
@@ -273,8 +287,12 @@ export function routeBelt(L: Layout, a: Machine, b: Machine): Cell[] | null {
       const nx = ix + D[d][0],
         nz = iz + D[d][1];
       if (!free(nx, nz) || !edgeOk(ix, iz, nx, nz)) continue;
-      const c = cur.c + 0.5 + (dir !== 4 && dir !== d ? 2 : 0);
       const ns = (nx * NZ + nz) * 5 + d;
+      const c =
+        cur.c +
+        0.5 +
+        (dir !== 4 && dir !== d ? 2 : 0) +
+        (!dst.has(nx * NZ + nz) && hug(nx, nz) ? 1.5 : 0);
       if (c < dist[ns]) {
         dist[ns] = c;
         prev[ns] = cur.k;
@@ -289,15 +307,118 @@ export function routeBelt(L: Layout, a: Machine, b: Machine): Cell[] | null {
     pts.push(at(Math.floor(node / NZ), node % NZ));
   }
   pts.reverse();
-  // Drop the points in the middle of straight runs.
-  return pts.filter((p, i) => {
-    if (i === 0 || i === pts.length - 1) return true;
-    const q = pts[i - 1],
-      n = pts[i + 1];
-    return !((q[0] === p[0] && p[0] === n[0]) || (q[1] === p[1] && p[1] === n[1]));
+  return straight(pts);
+}
+/** Drop repeated points and the points in the middle of straight runs (a point where a run folds back stays). */
+export function straight(pts: Cell[]): Cell[] {
+  const p0 = pts.filter((p, i) => i === 0 || p[0] !== pts[i - 1][0] || p[1] !== pts[i - 1][1]);
+  const mid = (a: number, b: number, c: number) => Math.min(a, c) <= b && b <= Math.max(a, c);
+  return p0.filter((p, i) => {
+    if (i === 0 || i === p0.length - 1) return true;
+    const q = p0[i - 1],
+      n = p0[i + 1];
+    return !(
+      (q[0] === p[0] && p[0] === n[0] && mid(q[1], p[1], n[1])) ||
+      (q[1] === p[1] && p[1] === n[1] && mid(q[0], p[0], n[0]))
+    );
   });
 }
+const keyOf = (L: Layout, [x, z]: Cell) =>
+  Math.round((x - L.interior.x0) * 2) * ((L.interior.z1 - L.interior.z0) * 2 + 1) +
+  Math.round((z - L.interior.z0) * 2);
 
+/** Belt from station a to station b from any point of a's footprint edge to any point of b's (no ports). */
+export function routeBelt(L: Layout, a: Machine, b: Machine): Cell[] | null {
+  const ends = (m: Machine): number[] => {
+    if (isGate(m)) return [keyOf(L, m.cell)];
+    const f = fp(m, m.cell),
+      out: number[] = [];
+    for (let x = f.x0; x <= f.x1; x += 0.5)
+      for (const z of [f.z0, f.z1]) out.push(keyOf(L, [x, z]));
+    for (let z = f.z0 + 0.5; z < f.z1; z += 0.5)
+      for (const x of [f.x0, f.x1]) out.push(keyOf(L, [x, z]));
+    return out;
+  };
+  const gates = [a, b].filter(isGate).map((m) => keyOf(L, m.cell));
+  return search(L, ends(a), new Set(ends(b)), gates);
+}
+
+/**
+ * Belt through fixed points in order (an output port, the anchors, an input port), each leg routed
+ * orthogonally around the footprints. Null when a leg has no path.
+ */
+export function routeVia(L: Layout, pts: Cell[]): Cell[] | null {
+  const I = L.interior;
+  const onWall = (p: Cell) => p[0] === I.x0 || p[0] === I.x1 || p[1] === I.z0 || p[1] === I.z1;
+  const open = [pts[0], pts[pts.length - 1]].filter(onWall).map((p) => keyOf(L, p));
+  const out: Cell[] = [pts[0]];
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const a = pts[i],
+      b = pts[i + 1];
+    if (a[0] === b[0] && a[1] === b[1]) continue;
+    const leg = search(L, [keyOf(L, a)], new Set([keyOf(L, b)]), open);
+    if (!leg) return null;
+    out.push(...leg.slice(1));
+  }
+  return out.length < 2 ? null : straight(out);
+}
+
+/** Anchors a station now covers are dropped (a moved station would otherwise block its own belt). */
+const clearAnchors = (L: Layout, anchors: Cell[]) =>
+  anchors.filter(
+    ([x, z]) =>
+      !L.machines.some(
+        (m) =>
+          !isGate(m) &&
+          x > m.cell[0] &&
+          x < m.cell[0] + m.size[0] &&
+          z > m.cell[1] &&
+          z < m.cell[1] + m.size[1],
+      ),
+  );
+
+/** A belt routed from its output port through its anchors to its input port (null: no path). */
+export function routePorts(L: Layout, b: Belt): Cell[] | null {
+  const A = L.machines.find((m) => m.id === b.from),
+    B = L.machines.find((m) => m.id === b.to);
+  const pa = portOf(A, b.fromPort),
+    pb = portOf(B, b.toPort);
+  if (!A || !B || !pa || !pb) return null;
+  return routeVia(L, [portPoint(A, pa), ...clearAnchors(L, b.anchors ?? []), portPoint(B, pb)]);
+}
+
+/** A belt re-routed after a station moved: through its ports and anchors, or edge to edge without ports. */
+function reroute(L: Layout, r: Belt): Cell[] | null {
+  if (r.fromPort && r.toPort) return routePorts(L, r);
+  const a = L.machines.find((x) => x.id === r.from),
+    b = L.machines.find((x) => x.id === r.to);
+  return a && b ? routeBelt(L, a, b) : null;
+}
+/**
+ * A port of m like pid (same direction and kind) that still has room, nearest a point; pid when none has.
+ * A placed station's belts copy its type's ports; the station at the other end needs its own free one.
+ */
+function freeLike(
+  routes: Belt[],
+  m: Machine,
+  pid: string | undefined,
+  near: Cell,
+): string | undefined {
+  const p0 = portOf(m, pid);
+  if (!p0) return pid;
+  const use = (id: string) =>
+    routes.filter(
+      (r) => (r.from === m.id && r.fromPort === id) || (r.to === m.id && r.toPort === id),
+    ).length;
+  const d = (id: string) => {
+    const q = portPoint(m, portOf(m, id)!);
+    return (q[0] - near[0]) ** 2 + (q[1] - near[1]) ** 2;
+  };
+  const fit = (m.ports ?? [])
+    .filter((p) => p.dir === p0.dir && p.kind === p0.kind && use(p.id) < p.belts)
+    .sort((a, b) => d(a.id) - d(b.id));
+  return fit[0]?.id ?? pid;
+}
 const passesThrough = (pts: Cell[], r: Rect) => {
   for (let i = 0; i + 1 < pts.length; i++) {
     const [ax, az] = pts[i],
@@ -345,7 +466,7 @@ export function placeStation(L: Layout, id: string, cell: Cell, rot?: Rot): Move
       routes.push(r);
       continue;
     }
-    const pts = routeBelt(L2, byId(r.from), byId(r.to));
+    const pts = reroute(L2, r);
     if (!pts)
       return { ok: false, reason: 'No belt path to ' + byId(r.from === id ? r.to : r.from).name };
     routes.push({ ...r, pts });
@@ -378,16 +499,25 @@ export function addStation(L: Layout, type: string, id: string, cell: Cell, rot:
       routes.push(r);
       continue;
     }
-    const pts = routeBelt(L2, byId(r.from), byId(r.to));
+    const pts = reroute(L2, r);
     if (!pts) return { ok: false, reason: 'Blocks the belt to ' + byId(r.to).name };
     routes.push({ ...r, pts });
   }
   for (const r of L.routes.filter((x) => x.from === type || x.to === type)) {
     const from = r.from === type ? id : r.from,
       to = r.to === type ? id : r.to;
-    const pts = routeBelt({ ...L2, routes }, byId(from), byId(to));
+    const c: Cell = [cell[0] + m.size[0] / 2, cell[1] + m.size[1] / 2];
+    const nb: Belt = {
+      ...r,
+      from,
+      to,
+      anchors: [],
+      fromPort: from === id ? r.fromPort : freeLike(routes, byId(from), r.fromPort, c),
+      toPort: to === id ? r.toPort : freeLike(routes, byId(to), r.toPort, c),
+    };
+    const pts = reroute({ ...L2, routes }, nb);
     if (!pts) return { ok: false, reason: 'No belt path to ' + byId(from === id ? to : from).name };
-    routes.push({ ...r, from, to, pts });
+    routes.push({ ...nb, pts });
   }
   const cables = [
     ...L.cables,
