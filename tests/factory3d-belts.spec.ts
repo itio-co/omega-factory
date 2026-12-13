@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 // Belts in Build (owner, 2026-12-13): drag a belt from a station output to a station input, Accept or Reject;
-// tap a belt to remove it. Flow-rate labels on every belt.
+// tap a belt to remove it. Flow-rate labels on every built belt, never on the ghost.
 test.describe.configure({ mode: 'serial' });
 test.setTimeout(180_000);
 const SLOW = { timeout: 45_000 };
@@ -94,7 +94,9 @@ for (const vp of [
       const bg = await f3d<{ from: string; to: string; why: string | null } | null>('beltGhost');
       expect(bg).toMatchObject({ from: 'cable', to: 'circuit', why: null });
       await expect(page.getByTestId('ghost-bar')).toHaveAttribute('data-state', 'valid');
-      await expect(page.getByTestId('ghost-why')).toContainText('Expected');
+      await expect(page.getByTestId('ghost-why')).toBeEmpty();
+      await expect(bar).not.toContainText('Expected');
+      await expect(page.getByTestId('belt-rate-cable-circuit')).toHaveCount(0);
       await page.getByTestId('ghost-accept').click();
       await expect.poll(() => f3d<string[]>('belts')).toContain('cable>circuit');
       await expect(page.getByTestId('belt-rate-cable-circuit')).toHaveText('720/min');

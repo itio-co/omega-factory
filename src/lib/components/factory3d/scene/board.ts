@@ -11,7 +11,7 @@ import {
   type Rot,
 } from '../../../game/model/placement';
 import { scopeTree, systemsIn } from './treeScope';
-import { beltKey, checkBelt, connectedLine } from '../../../game/model/belts';
+import { beltKey, checkBelt } from '../../../game/model/belts';
 import { secondsOf } from '../../../game/model/time';
 import { scopeState } from '../scope.svelte';
 import { MOVER_HIDE_BELOW, levelRate, moverOpacity, sampleMovers } from '../movers';
@@ -1215,22 +1215,8 @@ export function startBoard(container: HTMLElement) {
     const ok = !bg.why && !!bg.from && !!bg.to;
     bar.dataset.state = ok ? 'valid' : 'invalid';
     q('ghost-accept').disabled = !ok;
-    let why = bg.why ?? '';
-    if (ok && bg.from && bg.to) {
-      // Expected rate: the line with this belt drawn (and the replaced one removed).
-      const res = c.res!;
-      const e = scopeState.edits;
-      const routes = L.routes.filter((r) => !bg!.replace || beltKey(r.from, r.to) !== bg!.replace);
-      const withIt = { ...L, routes: [...routes, { from: bg.from, to: bg.to, res, pts: pts! }] };
-      try {
-        const ln = connectedLine(ACTIVE, scopeState.effective, withIt, true);
-        const bf = ln.belts.find((b) => b.from === bg!.from && b.to === bg!.to);
-        why = bf ? 'Expected ' + rateText(bf.rate) : '';
-      } catch {
-        why = '';
-      }
-      void e;
-    }
+    // The ghost shows only the reason when invalid; the rate label appears once the belt is built (owner, 2026-12-13).
+    const why = bg.why ?? '';
     q('ghost-why').textContent = why;
     q('ghost-rotate').hidden = true;
     q('ghost-remove').hidden = !bg.replace;
