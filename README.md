@@ -144,6 +144,8 @@ and additional learning domains described in the earlier vision are future scope
 
 See [the backlog](docs/BACKLOG.md) for completed phases and remaining work.
 
+See [the game design](docs/GAME-DESIGN.md) for the agreed design of the `factory3d` mode (flows, views, Scenarios, build mode, releases), with decisions and open questions.
+
 See [Planes and scopes](docs/SCOPES.md) for the compositional model and the
 category-theory direction, including the distinction from a monad implementation.
 
