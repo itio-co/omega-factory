@@ -478,12 +478,8 @@ export function startBoard(container: HTMLElement) {
   const role = (res: string) =>
     p.theme.colors[res] ? res : (ACTIVE.cargo.find((c) => c.id === res)?.color ?? 'metal');
 
-  // Pale snowy ground around the yard, then the concrete yard slab (sized to the walls, with an apron at the gates).
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), p.mat('bg', { rough: 1 }));
-  ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -1.0;
-  ground.receiveShadow = true;
-  root.add(ground);
+  // The pale snowy ground around the yard is the page backdrop (the canvas is clear there): a lit ground plane
+  // shaded every background pixel and cost a third of each frame on software WebGL. Then the concrete yard slab.
   const slabW = Math.max(19.4, INTERIOR.x1 * 2 + 11),
     slabD = Math.max(14.2, INTERIOR.z1 * 2 + 3);
   root.add(part(G.rbox(slabW, 1.0, slabD, 0.3), p.mat('slab'), 0, -0.5, 0));
@@ -748,7 +744,7 @@ export function startBoard(container: HTMLElement) {
         mergeGeometries(rails, false),
         p.mat('metal', { metal: 0.45, rough: 0.35 }),
       );
-      frame.castShadow = true;
+      frame.castShadow = false;
       frame.receiveShadow = true;
       mesh.add(frame);
     }
@@ -1718,6 +1714,7 @@ export function startBoard(container: HTMLElement) {
         return b ? toScreen(b.group.position.x, b.base + 0.4, b.group.position.z) : null;
       },
       cell: (x: number, z: number) => toScreen(x, 0.2, z),
+      info: () => ({ ...stage.renderer.info.render }),
       cellOf: (id: string) => built.get(id)?.m.cell ?? null,
       rotOf: (id: string) => built.get(id)?.m.rot ?? null,
       ids: () => [...built.keys()],

@@ -85,8 +85,12 @@ function cached(key: string, make: () => THREE.BufferGeometry) {
   return g;
 }
 export const G = {
+  // ponytail: rounding under ~3 cm is invisible at board zoom, so those are plain boxes (12 triangles, not ~600);
+  // software WebGL frame time tracks the triangle count. Raise the segments if close-ups ever need smoother corners.
   rbox: (w: number, h: number, d: number, r = Math.min(w, h, d) * 0.22) =>
-    cached('rb' + [w, h, d, r], () => new RoundedBoxGeometry(w, h, d, 3, r)),
+    cached('rb' + [w, h, d, r], () =>
+      r < 0.035 ? new THREE.BoxGeometry(w, h, d) : new RoundedBoxGeometry(w, h, d, 2, r),
+    ),
   cyl: (rt: number, rb: number, h: number, s = 20) =>
     cached('cy' + [rt, rb, h, s], () => new THREE.CylinderGeometry(rt, rb, h, s)),
   torus: (r: number, t: number) =>
