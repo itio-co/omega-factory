@@ -83,12 +83,15 @@ export class StockSim {
     return this.qty.get(id) ?? 0;
   }
   cap(id: string) {
-    return this.stocks.find((s) => s.id === id)!.cap;
+    // A board without this storage (another pack) has no cap: nothing is added to a store that is not there.
+    return this.stocks.find((s) => s.id === id)?.cap ?? 0;
   }
   step(dt: number) {
     const q = this.qty;
-    const add = (id: string, v: number) =>
+    const add = (id: string, v: number) => {
+      if (!q.has(id)) return;
       q.set(id, Math.max(0, Math.min(this.cap(id), q.get(id)! + v)));
+    };
     // Unload port delivers ore in batches, so raw storage fills while a batch arrives and drains between.
     const arriving = Math.sin(this.t * 0.18 + 1.2) > -0.1;
     if (arriving) add('raw', 4.2 * dt);

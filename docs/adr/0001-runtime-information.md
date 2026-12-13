@@ -111,7 +111,35 @@ The player designs circuit boards and connects components into electrical device
 
 - Game-level: rates, power budgets, ratios and tolerance statistics. Not SPICE or CAD. Transient behaviour, signal integrity and mechanical stress are out of scope. **KiCad / CAD export** comes later as a one-way export of the netlist and BOM.
 
-### Open questions
+### Scenario page: the single entry; Quests are a Scenario's goals
+
+Decision (t151u): **Scenario = start state + its Quests (goals); the player enters only via Scenarios.** For a simulator game the player begins by choosing a Scenario, and a quest is a goal inside that Scenario, so there is no separate quest entry.
+
+- **Scenario page.** Full-screen start page before the game. It lists Scenario cards (name, description, Floor Plan, its quests as a list with completion marks) and a **Free play** card, which is a Scenario with no quests. Start enters the Scenario's one Floor Plan. The last choice is remembered in local storage, but a reload always returns to the Scenario page unless the URL has a scenario id parameter.
+- **Quests.** A Scenario owns its quests in YAML under scenarios[].quests, each with the Quest shape (id, title, description, objectives, reward). Completion is recorded in the same claimed list the quest board uses. Two generic line conditions are added: metric (throughput per minute or station count, at least or at most a value, optionally held for a duration) and bottleneck (the line's bottleneck is one of the named stations).
+- **Quests dock button.** Shows only the active Scenario's quests and their progress. It is not an entry point.
+- **In-game chip.** Shows the active Scenario name; choosing it (after a confirm) returns to the Scenario page. The Flame toggle sits in the toolbar.
+- **Views and what-ifs.** Saved views and what-ifs (Scenarios that are not game Scenarios) are non-game tools. They are listed only in a separate "Views and what-ifs (not a game)" section on the Scenario page and in the in-game Views menu. Place filter, Save as... and the Outer line moved from the removed floating scope bar to the Scenario page.
+- **Content.** Descriptions and facts on the cards are YAML (description, facts).
+
+## Building on the Floor Plan, the view-scoped Tree and the layout stack (behind factory3d)
+
+- **Edits are Scenario state.** The player's changes live in `Edits` (`src/lib/game/model/placement.ts`): `counts` per station group (statistics, not individual machines) and `moves` (cell overrides per station, the only per-position data). They are saved per Scenario in local storage (`omega.edits`) with Save, and "Reset my changes" drops them. Counts become overrides on top of the Scenario's own, so throughput, quests, labels (`withCount`) and the Flame all read one number.
+- **Adding a machine** adds one unit to a station group (the Build panel lists the pack's groups; count 1 to 99). The cable-starved quest is solved by adding the missing cable assembler (160 to 240 a minute). Removing is the same control.
+- **Moving a station** is touch first: tap to select, drag the selected station. The drop snaps to the grid, must keep its footprint inside one floor plane and off other footprints, and belts are re-routed around solid footprints (`canPlace`, `moveStation`, `routeBelt`, then `layoutIssues` must report no new error). A refused drop reverts with a reason.
+- **Labels** come from the count: one label per station, "Name (N)". Overlapping labels are hidden, stations first.
+- **One column of chrome.** Top: flow chips, model checks, Scenario chip and its Flame, Build and Views row. Bottom: Flame, dock, time bar, all opaque and stacked (never overlapping). The Tree and station sheets sit above the bottom column (`--bottom-h`) and are opaque. Only one bottom sheet is open at a time: the Tree, a station sheet or the Flame.
+- **The Tree is scoped to the view** (`scene/treeScope.ts`): the Floor Plan shows that plan only, a Place View that Place, the World map the world, each intersected with the active Scope. The System list offers only Systems wholly inside the view.
+- **A game Scenario stays on its one Floor Plan**: the Place View and World map buttons are not offered (Free play and non-game Views keep them).
+
+### Build mode: icons, a ghost, Accept or Reject (replaces the Build list)
+
+- **Palette**: Build shows one icon per station type of the pack (from the layout, generic) in a strip above the time button, with a count badge (machines for counted groups, stations otherwise) and Reset my changes. It never covers the map.
+- **Ghost**: dragging an icon onto the Floor Plan (touch or mouse pointer events) shows a translucent copy of the machine that snaps to the grid: green when it fits, red when it overlaps a station or leaves the floor planes (the reason is shown). The player drags it, turns it in quarter turns (the turn button or R), then Accept (off while red) or Reject. Nothing is written before Accept. In Build, tapping a station makes it a ghost the same way; Reject puts it back.
+- **Placement edits** (`placement.ts`, Information kept apart from the logic): `Edits` gains `rots` (quarter turns of existing stations) and `added` (placed stations: id `type~n`, type, cell, turn). A placed station counts as one more machine of its type (one count override = own count + placed ones), so throughput, quests and the Flame read one number; it is wired like its type (belts re-routed around footprints). Saved per Scenario in `omega.edits`; older saves load as is.
+- **Game chrome**: in a game Scenario the dock is gone (more map); Quests open from the Scenario chip row. The time bar is one button ("day · 1×") in every Scenario; it opens the time scales, the slider, the speed and Save, and closes on a choice or a tap outside.
+
+## Open questions
 
 - Port type catalogue as a pack section (extensible) vs a closed enum.
 - How designs version when items already in stock were built from an older revision.
@@ -226,19 +254,41 @@ Large systems have a lot of data, so every view plays only inside a **Scope** (t
 
 ### Scope (the filters)
 
-One Scope object is shared by all views (World map, Place View, Floor Plan, Tree, Yamazumi, Flame), like the time bar, flow chips and System picker. Filters: **places**, a **System** subtree, **products**, **flow type** (matter, energy, information), **tags** and a **time window**. Everything outside the scope collapses into **one Outer node** with the aggregate in and out rate per cargo. The partition is exact: internal + inbound + outbound + excluded equals the total, per cargo (tested in \`scopeBalance\`). This reuses Inner/Outer from decision 53.
+One Scope object is shared by all views (World map, Place View, Floor Plan, Tree, Yamazumi, Flame), like the time bar, flow chips and System picker. Filters: **places**, a **System** subtree, **products**, **flow type** (matter, energy, information), **tags** and a **time window**. Everything outside the scope collapses into **one Outer node** with the aggregate in and out rate per cargo. The partition is exact: internal + inbound + outbound + excluded equals the total, per cargo (tested in `scopeBalance`). This reuses Inner/Outer from decision 53.
 
 ### Scenario (a saved scope, optionally a what-if)
 
-A Scenario is a named YAML object: a **scope**, optional parameter **overrides**, and an optional **view** (world, place, floor, flame) and **metric**. With no overrides it is a saved view. With overrides it is a what-if: the override is applied to a copy of the board (\`applyOverrides\`, the model is untouched) so results compare side by side. Example: \`v8-fast-frontdrive\` sets Front drive to 12 s and opens Flame on lead time. Packs ship Scenarios (\`views.yaml\`, \`v8-line.yaml\`); players save their own from the scope bar (\`Save as…\`, YAML in local storage). Overrides are limited to a few component fields for now (cost, demand, rate, leadTime, tags); the validator checks that scopes, products, systems, metrics and override targets exist.
+A Scenario is a named YAML object: a **scope**, optional parameter **overrides**, and an optional **view** (world, place, floor, flame) and **metric**. With no overrides it is a saved view. With overrides it is a what-if: the override is applied to a copy of the board (`applyOverrides`, the model is untouched) so results compare side by side. Example: `v8-fast-frontdrive` sets Front drive to 12 s and opens Flame on lead time. Packs ship Scenarios (`views.yaml`, `v8-line.yaml`); players save their own from the scope bar (`Save as…`, YAML in local storage). Overrides are limited to a few component fields for now (cost, demand, rate, leadTime, tags); the validator checks that scopes, products, systems, metrics and override targets exist.
 
 A Scenario is **content**, not Logic: the code only has the generic filter and override rules (decision 55). The scope bar has a Scenario picker, a Place filter, Save and the Flame toggle, and shows the Outer aggregate.
 
 ### Flame Profiling view
 
-Bars are the nested System hierarchy (world, place, building, line, station, task). Width is a selectable **metric** (lead time, cost, energy, WIP). Metrics are YAML content (\`metrics\`: id, name, unit, source, default); only the aggregation is code. Default is the aggregated **flame graph** (children side by side, width = share). Optional **flame chart** mode for the time metric puts time on x: place and building levels run in parallel, line, station and task levels in sequence. Click a bar to zoom, click the top bar to zoom out. It respects the Scope (out-of-scope bars become Outer, the total is unchanged) and the active Scenario's overrides. Fixture: \`packs/v8-line.yaml\` (Front drive is the widest station).
+Bars are the nested System hierarchy (world, place, building, line, station, task). Width is a selectable **metric** (lead time, cost, energy, WIP). Metrics are YAML content (`metrics`: id, name, unit, source, default); only the aggregation is code. Default is the aggregated **flame graph** (children side by side, width = share). Optional **flame chart** mode for the time metric puts time on x: place and building levels run in parallel, line, station and task levels in sequence. Click a bar to zoom, click the top bar to zoom out. It respects the Scope (out-of-scope bars become Outer, the total is unchanged) and the active Scenario's overrides. Fixture: `packs/v8-line.yaml` (Front drive is the widest station).
 
 Decisions: **64** one shared Scope with Outer collapse; **65** Scenario = scope + overrides + view + metric (one concept, YAML); **66** Flame Profiling over the System hierarchy with YAML metrics.
+
+## Game Scenarios on one Floor Plan (electronic circuits starter)
+
+Inspired by Factorio's early electronic circuit chain (credit comment in the pack; generic names, no Factorio art or brand assets).
+
+- **One Floor Plan per game Scenario.** A Scenario marked `kind: game` (or with `floorPlan: <place>/<building>/<level>`) is played on exactly one Floor Plan: its scope names one Place, one building and one level. The validator rejects a game Scenario with zero or several Places, no building, no level, or a `floorPlan` that does not match its scope. The whole chain (drills, furnaces, cable and circuit assemblers, output chest) sits on that one Floor Plan. Selecting a game Scenario opens that Floor Plan View directly, with no World or Place navigation.
+- **Edges.** Ore enters at the floor edge (the inlet gate, fed by Void sources in the ground). Circuits leave through the outlet, across the Outer boundary.
+- **Rates and lots.** Throughput is a steady-state rate over lots, never individual items. Belts are routes. Station capacity = count / cycle time x output per craft, from the BOM recipes (`makes`, `parts`, `madeAt`). `model/line.ts` propagates supply limits downstream and demand limits upstream.
+- **Balance.** Cable: 1 copper plate -> 2 cable in 0.5 s (4/s each). Circuit: 1 iron plate + 3 cable -> 1 circuit in 0.5 s (2/s each). So 3 cable assemblers : 2 circuit assemblers = 12 cable/s = 4 circuits/s = 240/min. Furnaces at 3.2 s per plate: 13 iron and 20 copper. Drills at 0.5 ore/s: 8 iron and 12 copper.
+- **Scenarios.** `circuits-balanced` (240/min), `circuits-cable-starved` (cable assemblers count 3 -> 2: 160/min, cable is the bottleneck, its load is 150%), `circuits-upgrade` (assemblers 1.5x faster: still 240/min, because the furnaces now limit). They are listed in the default Scenario picker and load `packs/electronic-circuits.yaml` (served from `public/packs/`). The default model itself is unchanged.
+- **Utilization.** New Flame metric source `utilization` (YAML metric): a station's load against what its consumers would take at full capacity, in %. A belt whose supplier is loaded over 100% is drawn red.
+
+### No camera animation (2026-12-13)
+
+Camera changes snap instantly: reset view, focus on a station or plane from the Tree, the board intro, the World map fly-to, zoom-level changes and the physical/logical switch. OrbitControls damping is off, there is no idle auto-rotation, the globe has no drag inertia or zoom easing, and view changes do not fade. Drag and pinch still move the camera directly.
+
+### Belts and flow rates (2026-12-13)
+
+- **Belt palette icon**: arms belt drawing. Drag from a station output to a station input; the ghost belt is routed by the same router as the layout belts, green or red with a reason. Accept or Reject as for stations. In Build, tapping a belt (labels let taps through in Build) selects it: Remove, or drag an end to another station.
+- **Edits**: the Scenario edits gain the drawn belts and the removed belts ('from>to'). They are applied after station placement, so belts follow moved and placed stations.
+- **Connectivity**: the line is computed from the unconstrained steady state, then supply flows only along the belts on the plan, split by the machines each receiving station stands for. The outlet's inflow is the output. Quests read this line, so a removed belt can drop the output.
+- **Rates**: each belt carries its rate and capacity; labels use the time scale unit (s, h, otherwise min), thickness grows with the square root of the rate share, and the belt detail shows item, rate, capacity and utilization.
 
 ## Open questions
 

@@ -39,6 +39,7 @@ import {
   type CargoT,
 } from './schema';
 import { layoutIssues, layoutOf, type Layout } from './layoutRules';
+import { withCount } from './names';
 import { systemIssues, type Cat, type KindInfo, type Mor, type Obj } from './category';
 
 export type Issue = {
@@ -447,10 +448,40 @@ function rules(m: Omit<Model, 'C' | 'layout'>, layout: Layout, C: Cat): Issue[] 
         e(sc.id + ': scope product ' + p + ' is not a cargo', [...P, 'scope', 'products']);
     if (sc.scope?.system && !m.systems.some((x) => x.id === sc.scope!.system))
       e(sc.id + ': scope system ' + sc.scope.system + ' is unknown', [...P, 'scope', 'system']);
+    if (sc.kind === 'game' || sc.floorPlan) {
+      // A game Scenario is played on exactly one Floor Plan: one Place, one building, one level.
+      const places = sc.scope?.places ?? [];
+      if (places.length !== 1)
+        e(
+          sc.id +
+            ': a game Scenario needs exactly one Place in its scope (got ' +
+            places.length +
+            ')',
+          [...P, 'scope', 'places'],
+        );
+      if (!sc.scope?.building)
+        e(sc.id + ': a game Scenario needs a building in its scope', [...P, 'scope', 'building']);
+      if (!sc.scope?.level)
+        e(sc.id + ': a game Scenario needs a level in its scope', [...P, 'scope', 'level']);
+      if (sc.floorPlan) {
+        const want = places[0] + '/' + sc.scope?.building + '/' + sc.scope?.level;
+        if (sc.floorPlan !== want)
+          e(sc.id + ': floorPlan ' + sc.floorPlan + ' does not match the scope (' + want + ')', [
+            ...P,
+            'floorPlan',
+          ]);
+        if (places[0] && m.factory.site !== places[0])
+          e(
+            sc.id + ': floorPlan ' + sc.floorPlan + ' is not a Floor Plan of this model',
+            [...P, 'floorPlan'],
+            'warning',
+          );
+      }
+    }
     if (sc.metric && !metricIds.has(sc.metric))
       e(sc.id + ': unknown metric ' + sc.metric, [...P, 'metric']);
     (sc.overrides ?? []).forEach((o, j) => {
-      if (!compIds.has(o.component))
+      if (!compIds.has(o.component) && !sc.pack)
         e(sc.id + ': override of unknown component ' + o.component, [...P, 'overrides', j]);
       if (o.field === 'leadTime' && (typeof o.value !== 'string' || timeOf(o.value) === null))
         e(sc.id + ': leadTime override must be a time, e.g. "12 s"', [
@@ -1057,7 +1088,13 @@ export function load(sources: Source[]): { model: Model | null; issues: Issue[] 
     bom: merged.bom ?? [],
     scenarios: merged.scenarios ?? [],
     metrics: merged.metrics ?? [],
-    factory: merged.factory!,
+    factory: {
+      ...merged.factory!,
+      // A group's label always carries its count field, so a stale number in the name cannot disagree with it.
+      components: merged.factory!.components.map((c) =>
+        c.count === undefined ? c : { ...c, name: withCount(c.name, c.count) },
+      ),
+    },
     world: merged.world!,
   };
   const layout = layoutOf(base.factory, isMatter);

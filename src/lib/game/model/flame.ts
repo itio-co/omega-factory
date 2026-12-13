@@ -6,10 +6,11 @@
 import { parseQty } from './physics';
 import type { Model } from './load';
 import { inScope, type Scope } from './scope';
+import { stationLoad, steadyState } from './line';
 
 export const FLAME_LEVELS = ['world', 'place', 'building', 'line', 'station', 'task'] as const;
 export type FlameLevel = (typeof FLAME_LEVELS)[number] | 'outer';
-export type MetricSource = 'time' | 'energy' | 'cost' | 'wip';
+export type MetricSource = 'time' | 'energy' | 'cost' | 'wip' | 'utilization';
 export type FlameNode = {
   id: string;
   name: string;
@@ -42,14 +43,15 @@ const watts = (d: string | number | undefined) => {
 };
 
 /** Value of one station (and of each of its tasks) for a metric source. */
-function station(c: Model['factory']['components'][number], source: MetricSource) {
+function station(c: Model['factory']['components'][number], source: MetricSource, load = 0) {
   const raw = (c.tasks ?? []).map((t) => ({ id: t.id, time: secondsOf(t.time) }));
   const sumT = raw.reduce((s, t) => s + t.time, 0);
   // A leadTime on a station that has tasks rescales them (the what-if override): the station takes that long.
   const lt = secondsOf(c.leadTime);
   const k = raw.length && lt > 0 && sumT > 0 ? lt / sumT : 1;
   const tasks = raw.map((t) => ({ ...t, time: t.time * k }));
-  const time = raw.length ? (lt > 0 ? lt : sumT) : lt;
+  // A station with no tasks and no lead time takes one cycle (its cycleTime) per craft.
+  const time = raw.length ? (lt > 0 ? lt : sumT) : lt > 0 ? lt : secondsOf(c.cycleTime);
   const total =
     source === 'time'
       ? time
@@ -57,7 +59,9 @@ function station(c: Model['factory']['components'][number], source: MetricSource
         ? (watts(c.demand) * time) / 1e6
         : source === 'cost'
           ? (c.cost ?? 0)
-          : perSecond(c.rate) * time;
+          : source === 'utilization'
+            ? load * 100
+            : perSecond(c.rate) * time;
   const share = (t: number) => (time > 0 ? (total * t) / time : 0);
   return {
     total,
@@ -92,6 +96,12 @@ export function buildFlame(
   title = 'World',
 ): FlameNode {
   const f = m.factory;
+  // Utilization: how loaded a station is against what its consumers would take (over 100% = it cannot keep up).
+  const loads = new Map<string, number>();
+  if (source === 'utilization') {
+    const line = steadyState(m);
+    for (const s of line.stations) loads.set(s.id, stationLoad(line, m, s.id));
+  }
   const places: FlameNode[] = [];
   const outerPlaces: FlameNode[] = [];
   for (const s of m.world.sites) {
@@ -102,7 +112,7 @@ export function buildFlame(
       const lines = new Map<string, FlameNode[]>();
       const outer: FlameNode[] = [];
       for (const c of f.components) {
-        const st = station(c, source);
+        const st = station(c, source, loads.get(c.id) ?? 0);
         const co = m.C.objects.get(f.site + '/' + c.id);
         const tasks = (c.tasks ?? []).map((t, i) =>
           node('task:' + c.id + '/' + t.id, t.id, 'task', [], st.tasks[i]?.value ?? 0),

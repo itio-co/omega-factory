@@ -13,3 +13,4 @@ public/geo
 src/lib/game/packs/*.yaml
 demo/data/
 src/lib/game/packs/omega.schema.json
+public/packs/

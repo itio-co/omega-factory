@@ -8,6 +8,7 @@ import { parse, stringify } from 'yaml';
 import type { z } from 'zod';
 import { inBoundary, type Mor, type Obj } from './category';
 import type { Model } from './load';
+import { withCount } from './names';
 import { Scenario as ScenarioSchema, ScopeDef } from './schema';
 
 export type Scope = z.infer<typeof ScopeDef>;
@@ -108,7 +109,9 @@ export function applyOverrides(m: Model, sc: ScenarioT): Model {
   if (!sc.overrides?.length) return m;
   const components = m.factory.components.map((c) => {
     const o = sc.overrides!.filter((x) => x.component === c.id);
-    return o.length ? { ...c, ...Object.fromEntries(o.map((x) => [x.field, x.value])) } : c;
+    if (!o.length) return c;
+    const next = { ...c, ...Object.fromEntries(o.map((x) => [x.field, x.value])) };
+    return next.count !== undefined ? { ...next, name: withCount(next.name, next.count) } : next;
   });
   return { ...m, factory: { ...m.factory, components } } as Model;
 }

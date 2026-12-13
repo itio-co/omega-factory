@@ -1380,6 +1380,7 @@ a {
   position: fixed;
   inset: 0;
   background: #31382a60;
+  z-index: 90;
   backdrop-filter: blur(5px);
   display: flex;
   align-items: center;

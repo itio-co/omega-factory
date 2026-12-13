@@ -6,6 +6,7 @@
   import ScopeBar from './ScopeBar.svelte';
   import FlameView from './FlameView.svelte';
   import { scopeState } from './scope.svelte';
+  import { untrack } from 'svelte';
   import { parseNav, type Nav, type ViewMode } from './nav';
   import PlaceView from './PlaceView.svelte';
   import { view } from './view.svelte';
@@ -14,12 +15,45 @@
     start = 'world',
     shell = false,
     children,
+    top,
+    bottom,
+    time,
+    speed,
   }: {
     onclose?: () => void;
     start?: ViewMode;
     shell?: boolean;
     children?: import('svelte').Snippet;
+    /** Rows under the flow chips (model checks). */
+    top?: import('svelte').Snippet;
+    /** The dock, stacked above the time bar. */
+    bottom?: import('svelte').Snippet;
+    /** Controls inside the time bar (speed and Save in a game Scenario). */
+    time?: import('svelte').Snippet<[() => void]>;
+    /** Simulation speed shown on the time button. */
+    speed?: number;
   } = $props();
+  let bottomEl: HTMLDivElement | undefined = $state();
+  let topEl: HTMLDivElement | undefined = $state();
+  // The bottom stack (Flame, dock, time bar) is one column, so nothing overlaps. Sheets and panels sit above it.
+  $effect(() => {
+    if (!bottomEl || !root) return;
+    const set = () => root.style.setProperty('--bottom-h', bottomEl!.offsetHeight + 'px');
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(bottomEl);
+    return () => ro.disconnect();
+  });
+  // The Tree side panel (wide screens) starts under the top column.
+  $effect(() => {
+    if (!topEl || !root) return;
+    const set = () =>
+      root.style.setProperty('--top-h', topEl!.offsetTop + topEl!.offsetHeight + 'px');
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(topEl);
+    return () => ro.disconnect();
+  });
   let root: HTMLDivElement;
   // svelte-ignore state_referenced_locally
   let mode = $state<ViewMode>(start);
@@ -35,6 +69,8 @@
     const show = async (nav: Nav) => {
       const my = ++gen;
       const core = await import('./scene/core');
+      // A game Scenario stays on its one Floor Plan: no Place View, no World map.
+      if (core.navLocked() && nav.mode !== 'floor') return;
       current?.dispose();
       current = null;
       root.querySelectorAll(':scope > :not(.keep)').forEach((el) => el.remove());
@@ -82,6 +118,20 @@
       if (next) void show(next);
     };
     void show({ mode: start, params: new URLSearchParams() });
+    // A game Scenario opens straight into its Floor Plan; a pack change rebuilds the current view.
+    let seenRev = scopeState.modelRev;
+    $effect(() => {
+      const target = scopeState.openFloor;
+      const rev = scopeState.modelRev;
+      if (!target && rev === seenRev) return;
+      untrack(() => {
+        seenRev = rev;
+        scopeState.openFloor = null;
+        if (target) go(target);
+        else if (mode !== 'place')
+          go(mode === 'world' ? './world.html' : './index.html?site=' + placeSite);
+      });
+    });
     return () => {
       gen++;
       current?.dispose();
@@ -102,7 +152,54 @@
           go('./index.html?from=place&site=' + placeSite + '&building=' + b + '&level=' + l)}
         onworld={() => go('./world.html?focus=site:' + placeSite + '&level=6')}
       />{/if}
-    <FlowChips /><ScopeBar />{#if scopeState.flame}<FlameView />{/if}<TimeBar
-    />{@render children?.()}
+    <div class="topstack" data-testid="topstack" bind:this={topEl}>
+      <FlowChips />{@render top?.()}<ScopeBar />
+    </div>
+    <div class="bottomstack" data-testid="bottomstack" bind:this={bottomEl}>
+      {#if scopeState.flame}<FlameView />{/if}{@render bottom?.()}<TimeBar extra={time} {speed} />
+    </div>
+    {@render children?.()}
   </div>
 </div>
+
+<style>
+  /* Top-left column: flow chips, model checks, Scenario chips. Each takes its own row. */
+  .topstack {
+    position: fixed;
+    z-index: 31;
+    left: 10px;
+    top: calc(64px + env(safe-area-inset-top));
+    right: 96px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    pointer-events: none;
+  }
+  .topstack > :global(*) {
+    pointer-events: auto;
+    max-width: 100%;
+  }
+  /* Bottom column: Flame sheet, dock, time bar, stacked and opaque (never over each other). */
+  .bottomstack {
+    position: fixed;
+    z-index: 35;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px calc(8px + env(safe-area-inset-bottom));
+    pointer-events: none;
+  }
+  .bottomstack > :global(*) {
+    pointer-events: auto;
+  }
+  @media (max-width: 759px) {
+    .topstack {
+      right: 10px;
+    }
+  }
+</style>

@@ -1,6 +1,19 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ACTIVE } from '../../../game/model/active';
+import { stationLoad, steadyState } from '../../../game/model/line';
+import { applyOverrides } from '../../../game/model/scope';
+import {
+  rotated,
+  tryPending,
+  type Cell,
+  type Pending,
+  type Rot,
+} from '../../../game/model/placement';
+import { scopeTree, systemsIn } from './treeScope';
+import { beltKey, checkBelt } from '../../../game/model/belts';
+import { secondsOf } from '../../../game/model/time';
+import { scopeState } from '../scope.svelte';
 import { MOVER_HIDE_BELOW, levelRate, moverOpacity, sampleMovers } from '../movers';
 import { view } from '../view.svelte';
 import {
@@ -23,7 +36,9 @@ import { TreeView } from './tree';
 import { demoTree } from './treeData';
 import type { TreeNode } from './hierarchy';
 import {
+  CABLES,
   CRATES,
+  FLOW,
   GATE_SPAN,
   INTERIOR,
   MACHINES,
@@ -35,6 +50,7 @@ import {
   stackLevels,
   crossings,
   isGate,
+  sectionAt,
   sectionById,
   sectionRect,
   type Machine,
@@ -267,6 +283,7 @@ function enclosure(p: Palette, root: THREE.Group) {
   pad(hx - 0.5, 'accent');
 }
 
+let savedView: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
 const BELT_Y = 0.34;
 const centreOf = (m: Machine) => center(m);
 const elevOf = (m: Machine) => sectionById(m.section)?.elev ?? 0;
@@ -276,6 +293,9 @@ export function startBoard(container: HTMLElement) {
   if (!stage) return null;
   const p = stage.palette;
   const reduced = stage.quality.reducedMotion;
+  // After an edit the board rebuilds in place: no pop-in, and the camera stays where the player left it.
+  const keepView = scopeState.keepView;
+  const skipIntro = reduced || keepView;
   const root = stage.root;
 
   root.add(part(G.rbox(19.4, 1.0, 14.2, 0.45), p.mat('slab'), 0, -0.5, 0));
@@ -334,6 +354,10 @@ export function startBoard(container: HTMLElement) {
   ring.visible = false;
   root.add(ring);
 
+  const effModel = scopeState.effective ? applyOverrides(ACTIVE, scopeState.effective) : ACTIVE;
+  const counts = new Map(
+    effModel.factory.components.filter((c) => c.count !== undefined).map((c) => [c.id, c.count!]),
+  );
   type BuiltM = {
     group: THREE.Group;
     tick?: (t: number) => void;
@@ -352,12 +376,26 @@ export function startBoard(container: HTMLElement) {
     outer.position.set(cx, base, cz);
     outer.rotation.y = (m.rot * Math.PI) / 2;
     outer.userData.pick = { type: 'machine', id: m.id };
-    outer.scale.setScalar(reduced ? 1 : 0.001);
+    outer.scale.setScalar(skipIntro ? 1 : 0.001);
     root.add(outer);
     stage.pickables.push(outer);
-    built.set(m.id, { group: outer, tick: model.tick, m, pop: reduced ? 1 : -i * 0.12, base });
+    built.set(m.id, { group: outer, tick: model.tick, m, pop: skipIntro ? 1 : -i * 0.12, base });
     // Gates (Unload Port / Load Port) carry no floating label; their name shows in the tap sheet only.
     if (isGate(m)) return;
+    // A station group holds a counted number of machines (statistics, not objects): one small pip each, up to 30.
+    const n = counts.get(m.id);
+    if (n !== undefined) {
+      const shown = Math.min(30, n);
+      for (let k = 0; k < shown; k++) {
+        const pip = part(G.rbox(0.16, 0.16, 0.16, 0.04), p.mat('a1'), 0, 0.28, 0, false);
+        pip.position.set(
+          -m.size[0] / 2 + 0.22 + (k % 10) * 0.19,
+          0.3 + Math.floor(k / 10) * 0.17,
+          m.size[1] / 2 - 0.14,
+        );
+        outer.add(pip);
+      }
+    }
     stage.label(
       outer,
       m.name,
@@ -420,6 +458,12 @@ export function startBoard(container: HTMLElement) {
   }
 
   // Conveyors: orthogonal polylines on grid lines, built as merged belt segments.
+  const routeLoad = (from: string) => {
+    const sc = scopeState.effective;
+    if (!ACTIVE.bom.some((x) => x.madeAt)) return 0;
+    const line = steadyState(ACTIVE, sc);
+    return stationLoad(line, ACTIVE, from);
+  };
   type Route = {
     id: string;
     curve: THREE.CurvePath<THREE.Vector3>;
@@ -429,19 +473,33 @@ export function startBoard(container: HTMLElement) {
     to: string;
   };
   const BELT_W = 0.34;
+  // Flow rates (owner, 2026-12-13): the line as the belts connect it; belt width and labels follow the rate.
+  const lineNow = scopeState.line();
+  const beltFlow = (from: string, to: string) =>
+    lineNow.belts.find((b) => b.from === from && b.to === to);
+  const maxRate = Math.max(1e-9, ...lineNow.belts.map((b) => b.rate));
+  const rateText = (perSec: number) => {
+    const t = view.time;
+    const unit = t === 's' ? 's' : t === 'h' ? 'h' : 'min';
+    const v = perSec * secondsOf(unit);
+    const n = v >= 100 ? Math.round(v) : Math.round(v * 10) / 10;
+    return n + '/' + unit;
+  };
   const routes: Route[] = ROUTES.map((rt) => {
     const pts = rt.pts.map(([x, z]) => new THREE.Vector3(x, BELT_Y, z));
+    const bf = beltFlow(rt.from, rt.to);
+    const w = bf ? 0.16 + 0.36 * Math.sqrt(Math.max(0, bf.rate) / maxRate) : BELT_W;
     const curve = new THREE.CurvePath<THREE.Vector3>();
     const parts: THREE.BufferGeometry[] = [];
     pts.forEach((pt, i) => {
-      parts.push(G.rbox(BELT_W, 0.16, BELT_W, 0.06).clone().translate(pt.x, pt.y, pt.z));
+      parts.push(G.rbox(w, 0.16, w, 0.06).clone().translate(pt.x, pt.y, pt.z));
       if (i === 0) return;
       const a = pts[i - 1];
       curve.add(new THREE.LineCurve3(a.clone(), pt.clone()));
       const len = a.distanceTo(pt);
       const alongX = a.z === pt.z;
       parts.push(
-        (alongX ? G.rbox(len, 0.16, BELT_W, 0.06) : G.rbox(BELT_W, 0.16, len, 0.06))
+        (alongX ? G.rbox(len, 0.16, w, 0.06) : G.rbox(w, 0.16, len, 0.06))
           .clone()
           .translate((a.x + pt.x) / 2, BELT_Y, (a.z + pt.z) / 2),
       );
@@ -450,7 +508,40 @@ export function startBoard(container: HTMLElement) {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.userData.pick = { type: 'route', id: rt.from + '-' + rt.to };
-    mesh.scale.y = reduced ? 1 : 0.001;
+    mesh.userData.belt = beltKey(rt.from, rt.to);
+    // A belt that carries nothing (its stations are starved) looks idle.
+    if (bf && bf.rate <= 1e-9) (mesh.material as THREE.MeshStandardMaterial).color.set('#b9b3a4');
+    if (bf && pts.length) {
+      // Rate label at the middle of the longest straight run.
+      let best = 0,
+        bl = -1;
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const l = pts[i].distanceTo(pts[i + 1]);
+        if (l > bl) {
+          bl = l;
+          best = i;
+        }
+      }
+      const mid = pts.length > 1 ? pts[best].clone().lerp(pts[best + 1], 0.5) : pts[0].clone();
+      const anchor = new THREE.Object3D();
+      anchor.position.copy(mid);
+      root.add(anchor);
+      const el = stage.label(
+        anchor,
+        rateText(bf.rate),
+        p.theme.colors[rt.res] ?? '#888',
+        0.5,
+        { type: 'route', id: rt.from + '-' + rt.to },
+        2,
+      );
+      el.classList.add('ratelabel');
+      el.dataset.testid = 'belt-rate-' + rt.from + '-' + rt.to;
+    }
+    // Route load (a Scenario what-if): a belt whose supplier cannot keep up with its consumers is red.
+    const load = routeLoad(rt.from);
+    if (load > 1.01) (mesh.material as THREE.MeshStandardMaterial).color.set('#d0342c');
+    mesh.userData.load = load;
+    mesh.scale.y = skipIntro ? 1 : 0.001;
     root.add(mesh);
     stage.pickables.push(mesh);
     const mark = (x: number, z: number, role: string, r = 0.2) =>
@@ -499,7 +590,7 @@ export function startBoard(container: HTMLElement) {
     });
     packets.instanceMatrix.needsUpdate = true;
   };
-  placePackets(reduced ? 1 : 0);
+  placePackets(skipIntro ? 1 : 0);
   // Movers vs routes (decision 61): routes are the default; packets and forklifts show only when time is slow enough.
   const packetMat = packets.material as THREE.MeshStandardMaterial;
   packetMat.transparent = true;
@@ -607,7 +698,7 @@ export function startBoard(container: HTMLElement) {
   const offShared = onShared(applyFlow);
   applyFlow();
 
-  let built01 = reduced ? 2 : 0;
+  let built01 = skipIntro ? 2 : 0;
   stage.animators.push((dt, t) => {
     let busy = false;
     if (built01 < 2) {
@@ -700,6 +791,11 @@ export function startBoard(container: HTMLElement) {
         return;
       }
       if (isGate(b.m)) rows.push(['Role', b.m.gate === 'inlet' ? 'Inlet' : 'Outlet']);
+      else {
+        const n = counts.get(b.m.id);
+        if (n !== undefined) rows.push(['Machines', String(n)]);
+        rows.push(['Move', 'Build, then tap it']);
+      }
       if (b.m.input) rows.push(['In', SHORT[b.m.input]]);
       if (b.m.output) rows.push(['Out', SHORT[b.m.output]]);
       rows.push(['Rate', b.m.rate]);
@@ -721,10 +817,16 @@ export function startBoard(container: HTMLElement) {
     } else {
       const r = routes.find((x) => x.id === pick.id)!;
       ring.visible = false;
-      hud.open(SHORT[r.res] + ' belt', tone, stage.playing ? 'Flowing' : 'Paused', [
+      if (scopeState.panel === 'build') return beginBeltEdit(beltKey(r.from, r.to));
+      const bf = beltFlow(r.from, r.to);
+      const util = bf && bf.capacity > 0 ? Math.round((bf.rate / bf.capacity) * 100) + '%' : '-';
+      hud.open((SHORT[r.res] ?? r.res) + ' belt', tone, stage.playing ? 'Flowing' : 'Paused', [
+        ['Item', SHORT[r.res] ?? r.res],
         ['From', built.get(r.from)!.m.name],
         ['To', built.get(r.to)!.m.name],
-        ['Rate', built.get(r.to)!.m.rate],
+        ['Rate', bf ? rateText(bf.rate) : built.get(r.to)!.m.rate],
+        ['Capacity', bf ? rateText(bf.capacity) : '-'],
+        ['Utilization', util],
       ]);
     }
     stage.invalidate();
@@ -737,6 +839,7 @@ export function startBoard(container: HTMLElement) {
   const focusPart = (id: string) => {
     const b = built.get(id);
     if (!b) return;
+    tree.toggle(false);
     const v = new THREE.Vector3();
     b.group.getWorldPosition(v);
     stage.focusOn(v.x, 0, v.z);
@@ -745,12 +848,14 @@ export function startBoard(container: HTMLElement) {
   const focusPlane = (id: string) => {
     const s = sectionById(id);
     if (!s) return;
+    tree.toggle(false);
     const r = sectionRect(s);
     const v = new THREE.Vector3((r.x0 + r.x1) / 2, 0, (r.z0 + r.z1) / 2);
     root.localToWorld(v);
     stage.focusOn(v.x, 0, v.z);
     sheetPick({ type: 'plane', id });
   };
+  const view3 = { kind: 'floor' as const, site: pageParams().get('site') ?? 'f1' };
   const tree = new TreeView(
     demoTree(),
     (n: TreeNode) => {
@@ -766,10 +871,21 @@ export function startBoard(container: HTMLElement) {
         goWithFade(pageUrl('world', { focus, from: 'board' }));
       }
     },
-    (open) => open && hud.close(),
+    (open) => {
+      if (open) {
+        hud.close();
+        scopeState.flame = false;
+      }
+    },
+    (r, g) => scopeTree(r, g, view3, ACTIVE, scopeState.scope),
+    () => systemsIn(ACTIVE, view3, scopeState.scope),
+    'Plan',
   );
   hud.addTool('tree', 'Tree view', () => tree.toggle());
   stage.onPick = (pick) => {
+    scopeState.selected = pick?.type === 'machine' && !isGate(built.get(pick.id)!.m) ? pick.id : '';
+    // In Build a tapped station becomes a ghost to move or turn.
+    if (scopeState.panel === 'build' && scopeState.selected) return beginMove(scopeState.selected);
     sheetPick(pick);
     tree.setCurrent(
       !pick
@@ -785,10 +901,635 @@ export function startBoard(container: HTMLElement) {
   if (focus?.startsWith('cmp:')) focusPart(focus.slice(4));
   else if (focus?.startsWith('sec:')) focusPlane(focus.slice(4));
   tree.setCurrent(focus ? [focus] : ['fac:f1']);
+  // One bottom sheet at a time: a station sheet and the Flame never stack.
+  hud.onOpen = () => {
+    if (!scopeState.keepView) scopeState.flame = false;
+  };
+  scopeState.closeSheet = () => hud.close();
+  scopeState.closeTree = () => tree.toggle(false);
+
+  // ---- Build: a ghost (a translucent machine) placed by dragging an icon from the palette, or by tapping a
+  // station in Build. Drag it, turn it (R or the turn button), then Accept or Reject. Nothing changes before Accept.
+  const dom = stage.renderer.domElement;
+  const ray = new THREE.Raycaster();
+  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const layoutNow = () => ({
+    interior: INTERIOR,
+    sections: SECTIONS,
+    machines: MACHINES,
+    routes: ROUTES,
+    cables: CABLES,
+    crates: CRATES,
+    stocks: STOCKS,
+    flow: FLOW,
+  });
+  const ndc = (x: number, y: number) => {
+    const r = dom.getBoundingClientRect();
+    return new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+  };
+  const floorAt = (x: number, y: number, h: number) => {
+    ray.setFromCamera(ndc(x, y), stage.camera);
+    plane.constant = -h;
+    const v = new THREE.Vector3();
+    if (!ray.ray.intersectPlane(plane, v)) return null;
+    return root.worldToLocal(v);
+  };
+  type Ghost = {
+    p: Pending;
+    tpl: Machine;
+    obj: THREE.Group;
+    plate: THREE.Mesh;
+    mats: THREE.MeshStandardMaterial[];
+    why: string | null;
+    shown: boolean;
+    hidden?: BuiltM;
+  };
+  let gh: Ghost | null = null;
+  let gdrag: { dx: number; dz: number; id: number } | null = null;
+  const bar = document.createElement('div');
+  bar.className = 'ghostbar';
+  bar.dataset.testid = 'ghost-bar';
+  bar.hidden = true;
+  bar.innerHTML =
+    '<span class="why" data-testid="ghost-why"></span>' +
+    '<button data-testid="ghost-rotate" aria-label="Rotate (R)" title="Rotate (R)">⟳</button>' +
+    '<button data-testid="ghost-remove" aria-label="Remove one" title="Remove one">−1</button>' +
+    '<button class="no" data-testid="ghost-reject" aria-label="Reject">✗</button>' +
+    '<button class="ok" data-testid="ghost-accept" aria-label="Accept">✓</button>';
+  document.body?.appendChild(bar);
+  const q = (t: string) => bar.querySelector<HTMLButtonElement>('[data-testid=' + t + ']')!;
+  const bottomH = () =>
+    parseFloat(
+      getComputedStyle(container.closest('.f3d') ?? document.documentElement).getPropertyValue(
+        '--bottom-h',
+      ),
+    ) || 0;
+  const overMap = (x: number, y: number) => {
+    const el = document.elementFromPoint(x, y);
+    return y < innerHeight - bottomH() && !!el && (el === dom || !!el.closest('.labels'));
+  };
+  const elevAt = (m: Machine, cell: Cell) => {
+    const s = sectionAt(cell[0] + m.size[0] / 2, cell[1] + m.size[1] / 2);
+    return elevOf({ ...m, section: s?.id ?? null });
+  };
+  const setGhost = (cell: Cell, rot: Rot) => {
+    if (!gh) return;
+    gh.p = { ...gh.p, cell, rot };
+    const m = rotated(gh.tpl, rot);
+    const r = tryPending(layoutNow(), gh.p);
+    gh.why = r.ok ? null : r.reason;
+    gh.obj.position.set(cell[0] + m.size[0] / 2, elevAt(m, cell), cell[1] + m.size[1] / 2);
+    gh.obj.rotation.y = (rot * Math.PI) / 2;
+    gh.plate.scale.set(m.size[0], 1, m.size[1]);
+    gh.plate.rotation.y = -gh.obj.rotation.y;
+    const tint = gh.why ? '#d0342c' : '#3aa655';
+    (gh.plate.material as THREE.MeshStandardMaterial).color.set(tint);
+    for (const mt of gh.mats) mt.emissive.set(tint);
+    bar.dataset.state = gh.why ? 'invalid' : 'valid';
+    q('ghost-accept').disabled = !!gh.why;
+    q('ghost-why').textContent = gh.why ?? '';
+    stage.invalidate();
+  };
+  const makeGhost = (p: Pending, tpl: Machine, hidden?: BuiltM) => {
+    dropGhost();
+    dropBelt();
+    const obj = new THREE.Group();
+    const model = machine(tpl.kind as Kind, p_);
+    model.group.scale.setScalar(0.8);
+    const mats: THREE.MeshStandardMaterial[] = [];
+    model.group.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const mt = (mesh.material as THREE.MeshStandardMaterial).clone();
+      mt.transparent = true;
+      mt.opacity = 0.5;
+      mt.depthWrite = false;
+      if (mt.emissive) {
+        mt.emissiveIntensity = 0.45;
+        mats.push(mt);
+      }
+      mesh.material = mt;
+    });
+    obj.add(model.group);
+    const pm = new THREE.MeshStandardMaterial({
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+    });
+    const plate = new THREE.Mesh(G.rbox(1, 0.05, 1, 0.02), pm);
+    plate.position.y = 0.14;
+    obj.add(plate);
+    root.add(obj);
+    if (hidden) hidden.group.visible = false;
+    gh = { p, tpl, obj, plate, mats, why: null, shown: !!hidden, hidden };
+    // While a ghost is out, labels never catch the finger that drags it.
+    container.classList.add('ghosting');
+    obj.visible = gh.shown;
+    q('ghost-remove').hidden = p.kind !== 'move';
+    setGhost(p.cell, p.rot);
+    tickBar();
+  };
+  const p_ = p;
+  const dropGhost = () => {
+    if (!gh) return;
+    root.remove(gh.obj);
+    if (gh.hidden) gh.hidden.group.visible = true;
+    gh = null;
+    gdrag = null;
+    bar.hidden = true;
+    container.classList.remove('ghosting');
+    stage.invalidate();
+  };
+  let barRaf = 0;
+  const tickBar = () => {
+    cancelAnimationFrame(barRaf);
+    if (!gh) return;
+    if (scopeState.panel !== 'build') return dropGhost();
+    bar.hidden = !gh.shown || !!gdrag;
+    if (!bar.hidden) {
+      // Beside the ghost on screen (below it, or above when there is no room), never over it.
+      const m = rotated(gh.tpl, gh.p.rot);
+      const r = dom.getBoundingClientRect();
+      const pts = [-1, 1].flatMap((sx) =>
+        [-1, 1].flatMap((sz) =>
+          [0, 1.6].map((dy) => {
+            const v = gh!.obj.position.clone();
+            v.x += (sx * m.size[0]) / 2;
+            v.z += (sz * m.size[1]) / 2;
+            v.y += dy;
+            root.localToWorld(v).project(stage.camera);
+            return [r.left + (v.x * 0.5 + 0.5) * r.width, r.top + (-v.y * 0.5 + 0.5) * r.height];
+          }),
+        ),
+      );
+      const x0 = Math.min(...pts.map((q) => q[0])),
+        x1 = Math.max(...pts.map((q) => q[0]));
+      const y0 = Math.min(...pts.map((q) => q[1])),
+        y1 = Math.max(...pts.map((q) => q[1]));
+      const w = bar.offsetWidth,
+        h = bar.offsetHeight;
+      const top =
+        parseFloat(
+          getComputedStyle(container.closest('.f3d') ?? document.documentElement).getPropertyValue(
+            '--top-h',
+          ),
+        ) || 64;
+      const floor = innerHeight - bottomH() - h - 6;
+      const x = Math.min(innerWidth - w - 6, Math.max(6, (x0 + x1) / 2 - w / 2));
+      const y = y1 + 8 <= floor ? y1 + 8 : Math.max(top + 6, y0 - h - 8);
+      bar.style.transform = 'translate(' + x.toFixed(0) + 'px,' + y.toFixed(0) + 'px)';
+    }
+    barRaf = requestAnimationFrame(tickBar);
+  };
+  const firstFree = (tpl: Machine): Cell => {
+    const L = layoutNow();
+    for (const s of SECTIONS) {
+      const r = sectionRect(s);
+      for (let x = r.x0; x + tpl.size[0] <= r.x1; x++)
+        for (let z = r.z0; z + tpl.size[1] <= r.z1; z++)
+          if (tryPending(L, { kind: 'new', type: tpl.id, cell: [x, z], rot: tpl.rot }).ok)
+            return [x, z];
+    }
+    return [tpl.cell[0], tpl.cell[1]];
+  };
+  const beginNew = (type: string, e: PointerEvent | null) => {
+    const tpl = MACHINES.find((x) => x.id === type);
+    if (!tpl || isGate(tpl)) return;
+    scopeState.panel = 'build';
+    hud.close();
+    if (!e) {
+      makeGhost({ kind: 'new', type, cell: firstFree(tpl), rot: tpl.rot }, tpl);
+      gh!.shown = true;
+      gh!.obj.visible = true;
+      return;
+    }
+    makeGhost({ kind: 'new', type, cell: [tpl.cell[0], tpl.cell[1]], rot: tpl.rot }, tpl);
+    gdrag = { dx: 0, dz: 0, id: e.pointerId };
+  };
+  const beginMove = (id: string) => {
+    const b = built.get(id);
+    if (!b || isGate(b.m)) return;
+    hud.close();
+    makeGhost({ kind: 'move', id, cell: [b.m.cell[0], b.m.cell[1]], rot: b.m.rot }, b.m, b);
+  };
+  scopeState.beginGhost = beginNew;
+
+  // ---- Build: belts. The Belt icon arms belt drawing: drag from a station's output to another station's
+  // input; a translucent ghost belt routes along the grid, green when valid, red with a reason when not.
+  // Tap an existing belt in Build to remove it or drag it again. Nothing changes before Accept.
+  type BeltGhost = {
+    from: string | null;
+    to: string | null;
+    replace?: string;
+    obj: THREE.Group | null;
+    why: string | null;
+    key: number;
+  };
+  let bg: BeltGhost | null = null;
+  let bdrag: { id: number; end: 'from' | 'to' } | null = null;
+  let beltArmed = false;
+  const stationAt = (x: number, y: number): string | null => {
+    ray.setFromCamera(ndc(x, y), stage.camera);
+    for (const hit of ray.intersectObjects(stage.pickables, true)) {
+      let o: THREE.Object3D | null = hit.object;
+      while (o && !o.userData.pick) o = o.parent;
+      const pk = o?.userData.pick as { type: string; id: string } | undefined;
+      if (pk?.type === 'machine') return pk.id;
+    }
+    // Near a station counts too: the closest footprint within one cell of the floor point.
+    const pt = floorAt(x, y, 0);
+    if (!pt) return null;
+    let best: string | null = null,
+      bd = 1.0;
+    for (const m of MACHINES) {
+      const dx = Math.max(m.cell[0] - pt.x, 0, pt.x - (m.cell[0] + m.size[0]));
+      const dz = Math.max(m.cell[1] - pt.y, 0, pt.y - (m.cell[1] + m.size[1]));
+      const d = Math.hypot(dx, dz);
+      if (d < bd) {
+        bd = d;
+        best = m.id;
+      }
+    }
+    return best;
+  };
+  const clearBeltObj = () => {
+    if (bg?.obj) root.remove(bg.obj);
+    if (bg) bg.obj = null;
+  };
+  const dropBelt = () => {
+    stage.controls.enabled = true;
+    if (!bg) return;
+    clearBeltObj();
+    bg = null;
+    bdrag = null;
+    beltArmed = false;
+    bar.hidden = true;
+    container.classList.remove('ghosting');
+    stage.invalidate();
+  };
+  const drawBeltGhost = () => {
+    if (!bg) return;
+    clearBeltObj();
+    const L = layoutNow();
+    const c = checkBelt(L, ACTIVE, bg.from, bg.to, bg.replace);
+    bg.why = c.why;
+    let pts = c.pts;
+    if (!pts && bg.from && bg.to) {
+      const a = MACHINES.find((m) => m.id === bg!.from),
+        b = MACHINES.find((m) => m.id === bg!.to);
+      if (a && b) pts = [center(a), center(b)];
+    }
+    if (pts && pts.length > 1) {
+      const tint = bg.why ? '#d0342c' : '#3aa655';
+      const mat = new THREE.MeshStandardMaterial({
+        color: tint,
+        emissive: tint,
+        emissiveIntensity: 0.35,
+        transparent: true,
+        opacity: 0.55,
+        depthWrite: false,
+      });
+      const g = new THREE.Group();
+      const v = pts.map(([x, z]) => new THREE.Vector3(x, BELT_Y + 0.05, z));
+      v.forEach((pt, i) => {
+        g.add(
+          new THREE.Mesh(G.rbox(0.44, 0.18, 0.44, 0.06), mat)
+            .translateX(pt.x)
+            .translateY(pt.y)
+            .translateZ(pt.z),
+        );
+        if (!i) return;
+        const a = v[i - 1];
+        const len = a.distanceTo(pt);
+        const alongX = a.z === pt.z;
+        const seg = new THREE.Mesh(
+          alongX ? G.rbox(len, 0.18, 0.44, 0.06) : G.rbox(0.44, 0.18, len, 0.06),
+          mat,
+        );
+        seg.position.set((a.x + pt.x) / 2, pt.y, (a.z + pt.z) / 2);
+        g.add(seg);
+      });
+      root.add(g);
+      bg.obj = g;
+    }
+    const ok = !bg.why && !!bg.from && !!bg.to;
+    bar.dataset.state = ok ? 'valid' : 'invalid';
+    q('ghost-accept').disabled = !ok;
+    // The ghost shows only the reason when invalid; the rate label appears once the belt is built (owner, 2026-12-13).
+    const why = bg.why ?? '';
+    q('ghost-why').textContent = why;
+    q('ghost-rotate').hidden = true;
+    q('ghost-remove').hidden = !bg.replace;
+    q('ghost-remove').textContent = 'Remove';
+    bar.hidden = false;
+    stage.invalidate();
+  };
+  const placeBeltBar = () => {
+    if (!bg) return;
+    if (scopeState.panel !== 'build') return dropBelt();
+    const r = dom.getBoundingClientRect();
+    const m = MACHINES.find((x) => x.id === (bg!.to ?? bg!.from));
+    let x = r.left + r.width / 2,
+      y = r.top + r.height / 2;
+    if (m) {
+      const c = center(m);
+      const v = root.localToWorld(new THREE.Vector3(c[0], 0.5, c[1])).project(stage.camera);
+      x = r.left + (v.x * 0.5 + 0.5) * r.width;
+      y = r.top + (-v.y * 0.5 + 0.5) * r.height;
+    }
+    const w = bar.offsetWidth,
+      h = bar.offsetHeight;
+    bar.style.transform =
+      'translate(' +
+      Math.min(innerWidth - w - 6, Math.max(6, x - w / 2)).toFixed(0) +
+      'px,' +
+      Math.min(innerHeight - bottomH() - h - 6, y + 40).toFixed(0) +
+      'px)';
+  };
+  const beginBeltTool = (e: PointerEvent | null) => {
+    dropGhost();
+    dropBelt();
+    scopeState.panel = 'build';
+    hud.close();
+    bg = { from: null, to: null, obj: null, why: null, key: 0 };
+    stage.controls.enabled = false;
+    beltArmed = true;
+    container.classList.add('ghosting');
+    if (e) bdrag = { id: e.pointerId, end: 'to' };
+    drawBeltGhost();
+    q('ghost-why').textContent = 'Drag from a station output to a station input';
+  };
+  const beginBeltEdit = (key: string) => {
+    dropGhost();
+    dropBelt();
+    hud.close();
+    const rt = ROUTES.find((r) => beltKey(r.from, r.to) === key);
+    if (!rt) return;
+    bg = { from: rt.from, to: rt.to, replace: key, obj: null, why: null, key: 0 };
+    stage.controls.enabled = false;
+    container.classList.add('ghosting');
+    drawBeltGhost();
+  };
+  scopeState.beginBelt = beginBeltTool;
+  const onBeltMove = (e: PointerEvent) => {
+    if (!bg || !bdrag || e.pointerId !== bdrag.id) return;
+    const id = stationAt(e.clientX, e.clientY);
+    if (bdrag.end === 'to') {
+      if (!bg.from) {
+        if (id) bg.from = id;
+      } else if (id && id !== bg.from) bg.to = id;
+    } else if (id && id !== bg.to) bg.from = id;
+    drawBeltGhost();
+  };
+  const onBeltUp = (e: PointerEvent) => {
+    if (!bdrag || e.pointerId !== bdrag.id) return;
+    bdrag = null;
+    // Released before reaching a station (for example right after tapping the Belt icon): stay armed.
+    if (bg && !bg.from) return;
+    if (bg) drawBeltGhost();
+  };
+  globalThis.addEventListener?.('pointermove', onBeltMove);
+  globalThis.addEventListener?.('pointerup', onBeltUp);
+  globalThis.addEventListener?.('pointercancel', onBeltUp);
+  dom.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (!bg || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      const id = stationAt(e.clientX, e.clientY);
+      if (beltArmed && !bg.from) {
+        if (!id) return;
+        bg.from = id;
+        bdrag = { id: e.pointerId, end: 'to' };
+      } else if (bg.from && bg.to) {
+        // Grab the end nearer the finger to drag the belt again.
+        const pt = floorAt(e.clientX, e.clientY, 0);
+        const a = MACHINES.find((m) => m.id === bg!.from),
+          b = MACHINES.find((m) => m.id === bg!.to);
+        if (!pt || !a || !b) return;
+        const ca = center(a),
+          cb = center(b);
+        const da = Math.hypot(pt.x - ca[0], pt.y - ca[1]),
+          db = Math.hypot(pt.x - cb[0], pt.y - cb[1]);
+        const onBelt = bg.obj ? ray.intersectObject(bg.obj, true).length > 0 : false;
+        if (!onBelt && Math.min(da, db) > 1.6) return;
+        bdrag = { id: e.pointerId, end: da < db ? 'from' : 'to' };
+      } else if (bg.from) {
+        bdrag = { id: e.pointerId, end: 'to' };
+      } else return;
+      beltArmed = false;
+      e.stopImmediatePropagation();
+      dom.setPointerCapture?.(e.pointerId);
+    },
+    { capture: true },
+  );
+  const beltTick = () => {
+    container.classList.toggle('building', scopeState.panel === 'build');
+    // While a belt ghost is out, a drag draws the belt instead of orbiting the camera.
+    stage.controls.enabled = !bg;
+    if (bg && !gh) {
+      bar.hidden = false;
+      placeBeltBar();
+    }
+    requestAnimationFrame(beltTick);
+  };
+  requestAnimationFrame(beltTick);
+  const accept = () => {
+    if (!gh || gh.why) return;
+    const p = gh.p;
+    void scopeState.place(p).then((why) => {
+      if (why) hud.toast(why);
+    });
+  };
+  const rotate = () => gh && setGhost(gh.p.cell, ((gh.p.rot + 1) % 4) as Rot);
+  q('ghost-accept').onclick = () => {
+    if (bg) {
+      if (bg.why || !bg.from || !bg.to) return;
+      const { from, to, replace } = bg;
+      void scopeState.addBelt(from, to, replace).then((why) => {
+        if (why) hud.toast(why);
+      });
+      return;
+    }
+    accept();
+  };
+  q('ghost-reject').onclick = () => (bg ? dropBelt() : dropGhost());
+  q('ghost-rotate').onclick = () => rotate();
+  q('ghost-remove').onclick = () => {
+    if (bg) {
+      if (bg.replace) void scopeState.removeBelt(bg.replace);
+      return;
+    }
+    if (!gh || gh.p.kind !== 'move') return;
+    const id = gh.p.id;
+    if (id.includes('~')) void scopeState.removeAdded(id);
+    else if (scopeState.effectiveCount(id) > 1) void scopeState.addMachines(id, -1);
+    else hud.toast('A station keeps at least one machine');
+  };
+  const onMove = (e: PointerEvent) => {
+    if (!gh || !gdrag || e.pointerId !== gdrag.id) return;
+    const over = overMap(e.clientX, e.clientY);
+    if (!gh.shown && !over) return;
+    const m = rotated(gh.tpl, gh.p.rot);
+    const pt = floorAt(e.clientX, e.clientY, elevAt(m, gh.p.cell));
+    if (!pt) return;
+    gh.shown = true;
+    gh.obj.visible = true;
+    const cell: Cell = [
+      Math.round(pt.x + gdrag.dx - m.size[0] / 2),
+      Math.round(pt.z + gdrag.dz - m.size[1] / 2),
+    ];
+    if (cell[0] !== gh.p.cell[0] || cell[1] !== gh.p.cell[1]) setGhost(cell, gh.p.rot);
+  };
+  const onUp = (e: PointerEvent) => {
+    if (!gdrag || e.pointerId !== gdrag.id) return;
+    gdrag = null;
+    if (gh && !gh.shown) dropGhost();
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (bg && e.key === 'Escape') return dropBelt();
+    if (bg && e.key === 'Enter') return q('ghost-accept').click();
+    if (!gh || (e.target as HTMLElement)?.closest?.('input, select, textarea')) return;
+    if (e.key === 'r' || e.key === 'R') rotate();
+    else if (e.key === 'Escape') dropGhost();
+    else if (e.key === 'Enter') accept();
+  };
+  globalThis.addEventListener?.('pointermove', onMove);
+  globalThis.addEventListener?.('pointerup', onUp);
+  globalThis.addEventListener?.('pointercancel', onUp);
+  globalThis.addEventListener?.('keydown', onKey);
+  dom.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (bg || !gh || !gh.shown || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      ray.setFromCamera(ndc(e.clientX, e.clientY), stage.camera);
+      if (!ray.intersectObject(gh.obj, true).length) return;
+      const pt = floorAt(e.clientX, e.clientY, gh.obj.position.y);
+      if (!pt) return;
+      gdrag = { dx: gh.obj.position.x - pt.x, dz: gh.obj.position.z - pt.z, id: e.pointerId };
+      e.stopImmediatePropagation();
+      dom.setPointerCapture?.(e.pointerId);
+    },
+    { capture: true },
+  );
+  // Read-only helpers for tests and screenshots: where a station, a cell or the ghost is on screen.
+  if (import.meta.env.DEV || navigator.webdriver) {
+    const toScreen = (x: number, y: number, z: number) => {
+      const r = dom.getBoundingClientRect();
+      const v = root.localToWorld(new THREE.Vector3(x, y, z)).project(stage.camera);
+      return { x: r.left + (v.x * 0.5 + 0.5) * r.width, y: r.top + (-v.y * 0.5 + 0.5) * r.height };
+    };
+    (window as unknown as Record<string, unknown>).__f3d = {
+      station: (id: string) => {
+        const b = built.get(id);
+        return b ? toScreen(b.group.position.x, b.base + 0.4, b.group.position.z) : null;
+      },
+      cell: (x: number, z: number) => toScreen(x, 0.2, z),
+      cellOf: (id: string) => built.get(id)?.m.cell ?? null,
+      rotOf: (id: string) => built.get(id)?.m.rot ?? null,
+      ids: () => [...built.keys()],
+      // Camera pose, for the no-camera-animation test.
+      cam: () =>
+        [...stage.camera.position.toArray(), ...stage.controls.target.toArray()].map(
+          (v) => Math.round(v * 1e4) / 1e4,
+        ),
+      damping: () => stage.controls.enableDamping,
+      hitGhost: (x: number, y: number) => {
+        if (!gh) return false;
+        ray.setFromCamera(ndc(x, y), stage.camera);
+        return ray.intersectObject(gh.obj, true).length > 0;
+      },
+      // Test helper: a point on this belt, on screen, as far as possible from the other belts.
+      beltPick: (key: string) => {
+        const rt = ROUTES.find((r) => beltKey(r.from, r.to) === key);
+        if (!rt) return null;
+        const samples = (r: (typeof ROUTES)[number]) => {
+          const out: { x: number; y: number }[] = [];
+          for (let i = 0; i + 1 < r.pts.length; i++)
+            for (let k = 1; k < 8; k++) {
+              const t = k / 8;
+              out.push(
+                toScreen(
+                  r.pts[i][0] + (r.pts[i + 1][0] - r.pts[i][0]) * t,
+                  BELT_Y,
+                  r.pts[i][1] + (r.pts[i + 1][1] - r.pts[i][1]) * t,
+                ),
+              );
+            }
+          return out;
+        };
+        const others = ROUTES.filter((r) => r !== rt).flatMap(samples);
+        let best: { x: number; y: number } | null = null,
+          bd = -1;
+        for (const pnt of samples(rt)) {
+          const d = Math.min(...others.map((o) => Math.hypot(o.x - pnt.x, o.y - pnt.y)), 1e9);
+          if (d > bd) {
+            bd = d;
+            best = pnt;
+          }
+        }
+        return best;
+      },
+      beltGhost: () =>
+        bg
+          ? { from: bg.from, to: bg.to, replace: bg.replace ?? null, why: bg.why, drawn: !!bg.obj }
+          : null,
+      belts: () => ROUTES.map((r) => beltKey(r.from, r.to)),
+      beltAt: (key: string) => {
+        const rt = ROUTES.find((r) => beltKey(r.from, r.to) === key);
+        if (!rt) return null;
+        let best = 0,
+          bl = -1;
+        for (let i = 0; i + 1 < rt.pts.length; i++) {
+          const l = Math.hypot(rt.pts[i + 1][0] - rt.pts[i][0], rt.pts[i + 1][1] - rt.pts[i][1]);
+          if (l > bl) {
+            bl = l;
+            best = i;
+          }
+        }
+        const [ax, az] = rt.pts[best],
+          [bx, bz] = rt.pts[Math.min(best + 1, rt.pts.length - 1)];
+        return toScreen((ax + bx) / 2, BELT_Y, (az + bz) / 2);
+      },
+      ghost: () =>
+        gh
+          ? {
+              ...gh.p,
+              why: gh.why,
+              shown: gh.shown,
+              at: toScreen(gh.obj.position.x, gh.obj.position.y + 0.3, gh.obj.position.z),
+            }
+          : null,
+    };
+  }
+  if (keepView && savedView) {
+    stage.fit(false);
+    stage.camera.position.copy(savedView.pos);
+    stage.controls.target.copy(savedView.target);
+    stage.camera.lookAt(savedView.target);
+    stage.controls.update();
+    stage.invalidate();
+  }
+  scopeState.keepView = false;
+  if (keepView && scopeState.selected && built.has(scopeState.selected))
+    stage.onPick({ type: 'machine', id: scopeState.selected });
   return {
     stage,
     hud,
     dispose() {
+      savedView = { pos: stage.camera.position.clone(), target: stage.controls.target.clone() };
+      scopeState.closeTree = null;
+      scopeState.closeSheet = null;
+      scopeState.beginGhost = null;
+      scopeState.beginBelt = null;
+      globalThis.removeEventListener?.('pointermove', onBeltMove);
+      globalThis.removeEventListener?.('pointerup', onBeltUp);
+      globalThis.removeEventListener?.('pointercancel', onBeltUp);
+      cancelAnimationFrame(barRaf);
+      bar.remove();
+      globalThis.removeEventListener?.('pointermove', onMove);
+      globalThis.removeEventListener?.('pointerup', onUp);
+      globalThis.removeEventListener?.('pointercancel', onUp);
+      globalThis.removeEventListener?.('keydown', onKey);
       clearInterval(credTimer);
       offShared();
       tree.dispose();

@@ -1,0 +1,233 @@
+# Electronic circuits line (starter pack). Inspired by Factorio's early-game electronic circuit chain: recipes,
+# ratios and timings follow that game's published numbers (crafting speed 0.5 of the basic assembler, stone
+# furnace speed 1, electric mining drill 0.5 ore/s). Generic names only; no Factorio art, names or brand assets.
+# Load it on top of the bundled packs: it replaces the cargo and factory sections and adds its own scenarios.
+# Or pick "Circuits: balanced" in the Scenario picker.
+#
+# Balance (basic assemblers, 0.5 crafting speed):
+#   copper cable: 1 copper plate -> 2 cable in 0.5 s = 4 cable/s per assembler
+#   circuit:      1 iron plate + 3 cable -> 1 circuit in 0.5 s = 2 circuits/s per assembler (needs 6 cable/s)
+#   => 3 cable assemblers : 2 circuit assemblers = 12 cable/s = 4 circuits/s = 240 circuits/min
+#   iron plates: 4/s, copper plates: 6/s; furnace 3.2 s per plate = 0.3125 plate/s, so 13 iron and 20 copper furnaces
+#   drills 0.5 ore/s: 8 iron and 12 copper drills.
+# Belts are routes: a rate drawn as thickness, not individual items. Throughput is rates over lots (statistical).
+omega: 1
+void:
+  - { id: hardware, name: Hardware market, dir: in, items: [ rivet ], buy: 0.2 }
+  - { id: iron-ground, name: Iron ore in the ground, dir: in, items: [ iron-ore ] }
+  - { id: copper-ground, name: Copper ore in the ground, dir: in, items: [ copper-ore ] }
+  - { id: circuit-outer, name: Outside this Floor Plan, dir: out, items: [ circuit ] }
+cargo:
+  - { id: ore, name: Ore, kind: raw, color: ore, phase: solid-bulk, spec: { density: 2500 }, lot: 1 }
+  - { id: ingot, name: Ingot, kind: wip, color: ingot, phase: solid-discrete, spec: { dims: [ 0.6, 0.2, 0.1 ], unitMass: 94 } }
+  - { id: plate, name: Plate, kind: wip, color: plate, phase: solid-discrete, spec: { dims: [ 1, 0.5, 0.02 ], unitMass: 78 } }
+  - id: frame
+    name: Frame
+    kind: finished
+    color: frame
+    phase: solid-discrete
+    spec: { dims: [ 1.2, 0.8, 1 ], unitMass: 120 }
+    packaging: [ { level: pallet, per: 4 }, { level: container, per: 10 } ]
+    moq: 0.1
+  - { id: gear, name: Gear, kind: finished, color: gear, phase: solid-discrete, spec: { dims: [ 0.3, 0.3, 0.05 ], unitMass: 9 }, packaging: [ { level: case, per: 20 }, { level: pallet, per: 30 } ] }
+  - { id: rivet, name: Rivet, kind: wip, color: plate, phase: solid-discrete, opaque: true, spec: { dims: [ 0.02, 0.02, 0.08 ], unitMass: 0.05 } }
+  - { id: power, name: Electricity, kind: electricity, color: glow, unit: MW, form: electric }
+  - { id: credit, name: Payment, kind: money, color: accent, carrier: electric }
+  - { id: order, name: Purchase order, kind: orders, color: a1, carrier: electric }
+  # The circuit chain.
+  - { id: iron-ore, name: Iron ore, kind: raw, color: ore, phase: solid-bulk, spec: { density: 2500 }, lot: 1 }
+  - { id: copper-ore, name: Copper ore, kind: raw, color: ore, phase: solid-bulk, spec: { density: 2500 }, lot: 1 }
+  - { id: iron-plate, name: Iron plate, kind: wip, color: plate, phase: solid-discrete, spec: { dims: [ 0.5, 0.3, 0.02 ], unitMass: 10 } }
+  - { id: copper-plate, name: Copper plate, kind: wip, color: plate, phase: solid-discrete, spec: { dims: [ 0.5, 0.3, 0.02 ], unitMass: 10 } }
+  - { id: cable, name: Copper cable, kind: wip, color: ingot, phase: solid-discrete, spec: { dims: [ 0.2, 0.2, 0.05 ], unitMass: 5 } }
+  - { id: circuit, name: Electronic circuit, kind: finished, color: gear, phase: solid-discrete, spec: { dims: [ 0.2, 0.15, 0.02 ], unitMass: 1 } }
+
+factory:
+  id: circuits
+  site: f1
+  name: Electronic circuits
+  interior: { x0: -12, x1: 12, z0: -8, z1: 8 }
+  sections:
+    - { id: mining, name: Mining, origin: [ -11, -7 ], size: [ 4, 14 ], cell: 1, elev: 0, tint: planeA }
+    - { id: smelting, name: Smelting, origin: [ -6, -7 ], size: [ 4, 14 ], cell: 1, elev: 0.04, tint: planeB }
+    - { id: assembly, name: Assembly, origin: [ -1, -7 ], size: [ 6, 14 ], cell: 1, elev: 0.08, tint: planeC }
+    - { id: shipping, name: Output, origin: [ 6, -7 ], size: [ 5, 14 ], cell: 1, elev: 0, tint: planeA }
+  components:
+    - { id: in, type: port, model: import, name: Ore source (floor edge), gate: inlet, cell: [ -12, 0 ], size: [ 1, 2 ], rot: 1, input: iron-ore, output: iron-ore, rate: 0/s, note: "The floor edge: ore enters here from the ground outside the line (see the Void sources)." }
+    - id: iron-drill
+      type: machine
+      model: smelter
+      name: Iron drills (8)
+      section: mining
+      cell: [ -11, -6 ]
+      size: [ 2, 2 ]
+      input: null
+      output: iron-ore
+      rate: 4/s
+      count: 8
+      cycleTime: 2 s
+      note: "8 electric mining drills at 0.5 ore/s = 4 iron ore/s. Ore comes from the ground (a Void source)."
+    - id: copper-drill
+      type: machine
+      model: smelter
+      name: Copper drills (12)
+      section: mining
+      cell: [ -11, 3 ]
+      size: [ 2, 2 ]
+      input: null
+      output: copper-ore
+      rate: 6/s
+      count: 12
+      cycleTime: 2 s
+      note: "12 electric mining drills at 0.5 ore/s = 6 copper ore/s."
+    - id: sm
+      type: machine
+      model: smelter
+      name: Iron furnaces (13)
+      section: smelting
+      cell: [ -6, -6 ]
+      size: [ 2, 2 ]
+      input: iron-ore
+      output: iron-plate
+      rate: 4.0625/s
+      count: 13
+      cycleTime: 3.2 s
+      note: "13 furnaces at 3.2 s per plate = 4.0625 iron plates/s, enough for 4/s."
+    - id: copper-furnace
+      type: machine
+      model: smelter
+      name: Copper furnaces (20)
+      section: smelting
+      cell: [ -6, 3 ]
+      size: [ 2, 2 ]
+      input: copper-ore
+      output: copper-plate
+      rate: 6.25/s
+      count: 20
+      cycleTime: 3.2 s
+      note: "20 furnaces at 3.2 s per plate = 6.25 copper plates/s, enough for 6/s."
+    - id: cable
+      type: machine
+      model: assembler
+      name: Cable assemblers (3)
+      section: assembly
+      cell: [ -1, -1 ]
+      size: [ 2, 2 ]
+      input: copper-plate
+      output: cable
+      rate: 12/s
+      count: 3
+      cycleTime: 0.5 s
+      note: "1 copper plate -> 2 cable in 0.5 s: 4 cable/s each, 12 cable/s for 3."
+    - id: circuit
+      type: machine
+      model: assembler
+      name: Circuit assemblers (2)
+      section: assembly
+      cell: [ 3, -1 ]
+      size: [ 2, 2 ]
+      input: cable
+      output: circuit
+      rate: 4/s
+      count: 2
+      cycleTime: 0.5 s
+      node: assembler
+      note: "1 iron plate + 3 cable -> 1 circuit in 0.5 s: 2 circuits/s each, 4 circuits/s for 2."
+    - id: chest
+      type: storage
+      model: storage
+      name: Output chest
+      section: shipping
+      cell: [ 9, -1 ]
+      size: [ 2, 2 ]
+      input: circuit
+      output: circuit
+      rate: buffer
+      stock: { item: circuit, cap: 48, slots: 4, levels: 3 }
+      note: Holds finished circuits.
+    - { id: pwr, type: utility, model: power, name: Power unit, section: smelting, cell: [ -6, -1 ], size: [ 1, 1 ], input: power, output: power, rate: 3 MW, note: Grid feed. }
+    - { id: out, type: port, model: export, name: Load Port, gate: outlet, cell: [ 12, 0 ], size: [ 1, 2 ], rot: 1, input: circuit, output: circuit, rate: 4/s, note: "Circuits leave here, across the Outer boundary of this Floor Plan." }
+  flows:
+    - { from: in, to: iron-drill, cargo: iron-ore, path: [ [ -12, 0 ], [ -11.5, 0 ], [ -11.5, -5 ], [ -11, -5 ] ], rate: 4 }
+    - { from: in, to: copper-drill, cargo: copper-ore, path: [ [ -12, 0 ], [ -11.5, 0 ], [ -11.5, 4 ], [ -11, 4 ] ], rate: 6 }
+    - { from: iron-drill, to: sm, cargo: iron-ore, path: [ [ -9, -5 ], [ -6, -5 ] ], rate: 4 }
+    - { from: copper-drill, to: copper-furnace, cargo: copper-ore, path: [ [ -9, 4 ], [ -6, 4 ] ], rate: 6 }
+    - { from: sm, to: circuit, cargo: iron-plate, path: [ [ -4, -5 ], [ -2, -5 ], [ -2, -2 ], [ 3, -2 ], [ 3, -1 ] ], rate: 4 }
+    - { from: copper-furnace, to: cable, cargo: copper-plate, path: [ [ -4, 4 ], [ -2, 4 ], [ -2, 0 ], [ -1, 0 ] ], rate: 6 }
+    - { from: cable, to: circuit, cargo: cable, path: [ [ 1, 0 ], [ 3, 0 ] ], rate: 12 }
+    - { from: circuit, to: chest, cargo: circuit, path: [ [ 5, 0 ], [ 9, 0 ] ], rate: 4 }
+    - { from: chest, to: out, cargo: circuit, path: [ [ 11, 0 ], [ 12, 0 ] ], rate: 4 }
+    - { from: grid, to: pwr, cargo: power, rate: 3 }
+  chain: [ in, iron-drill, sm, circuit, chest, out ]
+
+scenarios:
+  - { id: first-light, name: First Light only, description: "Saved view: only the First Light place, Flame on lead time.", scope: { places: [ f1 ] }, view: flame, metric: leadTime }
+  - { id: matter-only, name: Matter flows, description: "Saved view: only Matter flows.", scope: { kinds: [ matter ] } }
+  - id: circuits-balanced
+    facts: [ "Floor plan f1/circuits/1", "Target 240/min", "3 cable : 2 circuit assemblers" ]
+    name: "Circuits: balanced (3:2)"
+    description: "Game: electronic circuits line, 3 cable : 2 circuit assemblers, 240 circuits/min."
+    kind: game
+    floorPlan: f1/circuits/1
+    pack: packs/electronic-circuits.yaml
+    scope: { places: [ f1 ], building: circuits, level: 1 }
+    view: floor
+    metric: utilization
+    quests:
+      - id: circuits-balanced-hold
+        title: Hold 240 circuits a minute
+        description: "Keep the balanced line at 240 circuits per minute for 2 sim-minutes."
+        reward: 100
+        objectives:
+          - { type: metric, metric: throughput, op: ">=", value: 240, hold: 2 min }
+  - id: circuits-cable-starved
+    facts: [ "Floor plan f1/circuits/1", "Target 160/min", "2 cable assemblers" ]
+    name: "Circuits: cable starved (2 cable assemblers)"
+    description: "Game what-if: only 2 cable assemblers, so cable is the bottleneck (160/min)."
+    kind: game
+    floorPlan: f1/circuits/1
+    pack: packs/electronic-circuits.yaml
+    scope: { places: [ f1 ], building: circuits, level: 1 }
+    overrides:
+      - { component: cable, field: count, value: 2 }
+    view: floor
+    metric: utilization
+    quests:
+      - id: circuits-starved-restore
+        title: Restore 240 circuits a minute
+        description: "Cable is short. Bring the cable assemblers back to 3 and reach 240 circuits per minute."
+        reward: 150
+        objectives:
+          - { type: metric, metric: count, component: cable, op: ">=", value: 3 }
+          - { type: metric, metric: throughput, op: ">=", value: 240 }
+  - id: circuits-upgrade
+    facts: [ "Floor plan f1/circuits/1", "Target 240/min", "Assemblers x1.5" ]
+    name: "Circuits: faster assemblers (x1.5)"
+    description: "Game what-if: assemblers 1.5x faster; the furnaces become the limit."
+    kind: game
+    floorPlan: f1/circuits/1
+    pack: packs/electronic-circuits.yaml
+    scope: { places: [ f1 ], building: circuits, level: 1 }
+    overrides:
+      - { component: cable, field: cycleTime, value: 0.333 s }
+      - { component: circuit, field: cycleTime, value: 0.333 s }
+    view: floor
+    metric: utilization
+    quests:
+      - id: circuits-upgrade-bottleneck
+        title: Find the new bottleneck
+        description: "With faster assemblers, find which stations now limit the line."
+        reward: 150
+        objectives:
+          - { type: bottleneck, stations: [ sm, copper-furnace ] }
+bom:
+  - { product: frame, parts: [ { item: plate, qty: 2 }, { item: rivet, qty: 4 } ] }
+  - { product: plate, parts: [ { item: ingot, qty: 1, scrap: 0.05 } ] }
+  - { product: ingot, parts: [ { item: ore, qty: 2 } ] }
+  - { product: gear, parts: [ { item: ingot, qty: 0.5 } ] }
+  # Circuit recipes. makes = output per craft.
+  - { product: iron-plate, makes: 1, parts: [ { item: iron-ore, qty: 1 } ], madeAt: sm }
+  - { product: copper-plate, makes: 1, parts: [ { item: copper-ore, qty: 1 } ], madeAt: copper-furnace }
+  - { product: cable, makes: 2, parts: [ { item: copper-plate, qty: 1 } ], madeAt: cable }
+  - { product: circuit, makes: 1, parts: [ { item: iron-plate, qty: 1 }, { item: cable, qty: 3 } ], madeAt: circuit }
+

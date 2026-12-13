@@ -263,7 +263,9 @@ describe('globe smoke test', () => {
     const plain = g.nodes.find((n: any) => n.def.id !== 'f1').def.id;
     g.selectNode(plain);
     expect(navs).toHaveLength(1);
-    expect(g.tw.to.dist).toBeCloseTo(g.levelDist(2), 5);
+    // camera moves land at once (no animation): the camera is already at the next level
+    expect(g.tw).toBeNull();
+    expect(g.cam.dist).toBeCloseTo(g.levelDist(2), 5);
     // nothing below a Place on the map's tree
     const below = (n: any): number =>
       n.kind === 'site'
