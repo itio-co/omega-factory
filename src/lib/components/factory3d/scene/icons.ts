@@ -10,6 +10,8 @@ export const ICONS = {
   play: svg('<path d="M7 5l12 7-12 7z"/>'),
   pause: svg('<path d="M8 5v14"/><path d="M16 5v14"/>'),
   close: svg('<path d="M6 6l12 12"/><path d="M18 6L6 18"/>'),
+  check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  rotate: svg('<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/>'),
   board: svg('<rect x="3" y="7" width="18" height="12" rx="3"/><path d="M8 7V4h8v3"/>'),
   globe: svg(
     '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c3 3.2 3 14.8 0 18"/><path d="M12 3c-3 3.2-3 14.8 0 18"/>',

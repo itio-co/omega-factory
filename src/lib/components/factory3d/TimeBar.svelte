@@ -66,30 +66,32 @@
     position: relative;
     display: flex;
     justify-content: center;
-    font:
-      12px system-ui,
-      sans-serif;
-    color: #3f4637;
+    font-size: 12px;
+    color: var(--ink);
   }
   .main {
     display: flex;
     align-items: center;
     gap: 6px;
     height: 34px;
-    padding: 0 14px;
-    border: 0;
-    border-radius: 999px;
-    background: #fbfaf5;
-    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
+    padding: 0 12px 0 14px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    box-shadow: var(--shadow);
     color: inherit;
-    font:
-      600 13px system-ui,
-      sans-serif;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
     cursor: pointer;
+  }
+  .main[aria-expanded='true'] {
+    border-color: var(--accent);
+    color: var(--accent);
   }
   .main span {
     font-size: 10px;
-    opacity: 0.6;
+    color: var(--muted);
   }
   .tpop {
     position: absolute;
@@ -101,10 +103,11 @@
     box-sizing: border-box;
     display: grid;
     gap: 8px;
-    padding: 10px;
-    border-radius: 16px;
-    background: #fbfaf5;
-    box-shadow: 0 10px 30px rgba(40, 50, 40, 0.22);
+    padding: 8px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-card);
+    background: var(--card);
+    box-shadow: var(--shadow);
     z-index: 5;
   }
   .levels,
@@ -114,22 +117,30 @@
     justify-content: center;
     gap: 2px;
   }
+  /* A segmented track: the chosen scale is a raised white key. */
+  .levels {
+    padding: 2px;
+    border-radius: var(--r-ctl);
+    background: var(--track);
+  }
   .levels button {
     min-width: 34px;
-    height: 30px;
+    height: 28px;
     border: 0;
-    border-radius: 999px;
+    border-radius: 6px;
     background: transparent;
-    color: inherit;
+    color: var(--muted);
     font: inherit;
+    font-weight: 600;
     cursor: pointer;
   }
   .levels button.on {
-    background: #e9a93b;
-    color: #fff;
+    background: var(--card);
+    color: var(--ink);
+    box-shadow: 0 1px 2px rgba(18, 25, 51, 0.12);
   }
   input {
     width: 100%;
-    accent-color: #e9a93b;
+    accent-color: var(--accent);
   }
 </style>

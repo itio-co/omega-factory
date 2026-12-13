@@ -46,7 +46,7 @@
   }
 </script>
 
-<main class="page" data-testid="scenario-page" aria-label="Scenarios">
+<main class="page f3d-page" data-testid="scenario-page" aria-label="Scenarios">
   <header>
     <h1>Scenarios</h1>
     <p>Pick a Scenario, then press Start.</p>
@@ -162,8 +162,18 @@
     z-index: 20;
     overflow: auto;
     padding: calc(24px + env(safe-area-inset-top)) 16px calc(96px + env(safe-area-inset-bottom));
-    background: linear-gradient(#ece8dc, #e0dccb);
-    color: #1d2330;
+    background: var(--canvas);
+    color: var(--ink);
+    font-family:
+      'Pretendard Variable',
+      Pretendard,
+      Inter,
+      system-ui,
+      -apple-system,
+      'Segoe UI',
+      Roboto,
+      'Noto Sans Thai',
+      sans-serif;
     font-size: 14px;
   }
   header,
@@ -178,17 +188,19 @@
   h1 {
     margin: 0 0 4px;
     font-size: 24px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
   }
   header p {
     margin: 0 0 14px;
-    opacity: 0.7;
+    color: var(--muted);
   }
   h2 {
     margin: 18px auto 6px;
     font-size: 12px;
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    opacity: 0.6;
+    color: var(--muted);
   }
   .cards {
     display: grid;
@@ -197,26 +209,46 @@
   }
   .card {
     display: grid;
+    justify-items: start;
+    justify-content: stretch;
+    align-content: start;
     gap: 4px;
     padding: 12px 14px;
-    border: 2px solid transparent;
-    border-radius: 14px;
-    background: rgba(255, 255, 255, 0.75);
+    border: 1px solid var(--line);
+    border-radius: var(--r-card);
+    background: var(--card);
+    box-shadow: var(--shadow);
     color: inherit;
     font: inherit;
     text-align: left;
     cursor: pointer;
   }
+  .card b {
+    font-size: 15px;
+    font-weight: 700;
+  }
   .card small {
-    opacity: 0.75;
+    color: var(--muted);
+  }
+  .goals {
+    margin: 4px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 13px;
+    color: var(--ink-2);
+  }
+  .goals .done {
+    color: var(--ok);
   }
   .free {
     width: 100%;
     margin-bottom: 12px;
   }
   .card.on {
-    border-color: #e3a93b;
-    background: #fff4dc;
+    border-color: var(--accent);
+    box-shadow:
+      0 0 0 1px var(--accent),
+      var(--shadow);
   }
   .free {
     width: 100%;
@@ -229,10 +261,12 @@
     margin-top: 2px;
   }
   .facts i {
-    padding: 1px 8px;
-    border-radius: 999px;
-    background: rgba(60, 70, 50, 0.08);
+    padding: 1px 7px;
+    border-radius: 5px;
+    background: var(--accent-soft);
+    color: var(--accent);
     font-size: 11px;
+    font-weight: 600;
     font-style: normal;
   }
   .scope {
@@ -247,10 +281,10 @@
   input,
   .scope button {
     height: 32px;
-    border: 1px solid rgba(60, 70, 50, 0.18);
-    border-radius: 999px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-ctl);
     padding: 0 12px;
-    background: #fff;
+    background: var(--card);
     color: inherit;
     font: inherit;
   }
@@ -258,7 +292,7 @@
     opacity: 0.8;
   }
   .err {
-    color: #b3261e;
+    color: var(--bad);
   }
   footer {
     position: fixed;
@@ -268,15 +302,16 @@
     display: flex;
     justify-content: center;
     padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
-    background: linear-gradient(rgba(224, 220, 203, 0), #e0dccb 40%);
+    background: linear-gradient(rgba(231, 235, 246, 0), var(--canvas) 40%);
   }
   .start {
     min-width: 200px;
     height: 46px;
     border: 0;
-    border-radius: 999px;
-    background: #e3a93b;
-    color: #1d2330;
+    border-radius: 10px;
+    background: var(--accent);
+    box-shadow: 0 6px 16px rgba(47, 85, 230, 0.28);
+    color: #fff;
     font: inherit;
     font-size: 16px;
     font-weight: 600;

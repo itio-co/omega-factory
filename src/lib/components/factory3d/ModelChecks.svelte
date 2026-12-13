@@ -25,8 +25,9 @@
   .model-checks {
     margin-top: 12px;
     padding: 10px 12px;
-    border-radius: 12px;
-    background: rgb(127 127 127 / 0.08);
+    border: 1px solid var(--line, #e7eaf2);
+    border-radius: 10px;
+    background: var(--line-2, #f0f2f7);
     font-size: 12px;
   }
   header {
@@ -39,9 +40,9 @@
     padding-left: 16px;
   }
   .error {
-    color: #d9534f;
+    color: var(--bad, #dc2626);
   }
   .warning {
-    color: #c98a1b;
+    color: var(--warn, #d97706);
   }
 </style>

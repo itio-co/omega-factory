@@ -11,6 +11,7 @@ import {
   type Rot,
 } from '../../../game/model/placement';
 import { scopeTree, systemsIn } from './treeScope';
+import { ICONS } from './icons';
 import { beltKey, checkBelt } from '../../../game/model/belts';
 import { secondsOf } from '../../../game/model/time';
 import { scopeState } from '../scope.svelte';
@@ -952,10 +953,16 @@ export function startBoard(container: HTMLElement) {
   bar.hidden = true;
   bar.innerHTML =
     '<span class="why" data-testid="ghost-why"></span>' +
-    '<button data-testid="ghost-rotate" aria-label="Rotate (R)" title="Rotate (R)">⟳</button>' +
+    '<button data-testid="ghost-rotate" aria-label="Rotate (R)" title="Rotate (R)">' +
+    ICONS.rotate +
+    '</button>' +
     '<button data-testid="ghost-remove" aria-label="Remove one" title="Remove one">−1</button>' +
-    '<button class="no" data-testid="ghost-reject" aria-label="Reject">✗</button>' +
-    '<button class="ok" data-testid="ghost-accept" aria-label="Accept">✓</button>';
+    '<button class="no" data-testid="ghost-reject" aria-label="Reject">' +
+    ICONS.close +
+    '</button>' +
+    '<button class="ok" data-testid="ghost-accept" aria-label="Accept">' +
+    ICONS.check +
+    '</button>';
   document.body?.appendChild(bar);
   const q = (t: string) => bar.querySelector<HTMLButtonElement>('[data-testid=' + t + ']')!;
   const bottomH = () =>

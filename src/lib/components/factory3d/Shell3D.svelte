@@ -227,9 +227,10 @@
     align-items: center;
     gap: 4px;
     padding: 6px;
-    border-radius: 16px;
-    background: #fbfaf5;
-    box-shadow: 0 6px 20px rgba(60, 70, 50, 0.14);
+    border: 1px solid var(--line);
+    border-radius: var(--r-card);
+    background: var(--card);
+    box-shadow: var(--shadow);
     overflow-x: auto;
     justify-content: space-between;
   }
@@ -241,17 +242,21 @@
     min-width: 52px;
     padding: 6px 4px;
     border: 0;
-    border-radius: 10px;
+    border-radius: var(--r-ctl);
     background: transparent;
-    color: var(--ink);
+    color: var(--ink-2);
     font: inherit;
     font-size: 10px;
+    font-weight: 500;
     cursor: pointer;
   }
-  .dock button:hover,
+  .dock button:hover {
+    background: var(--line-2);
+  }
   .dock button[aria-expanded='true'],
   .dock .speed button.on {
-    background: rgba(233, 169, 59, 0.22);
+    background: var(--accent-soft);
+    color: var(--accent);
   }
   .dock i {
     position: absolute;
@@ -259,10 +264,11 @@
     right: 8px;
     min-width: 15px;
     padding: 0 4px;
-    border-radius: 8px;
+    border-radius: 5px;
     background: var(--accent);
     color: #fff;
     font-size: 9px;
+    font-weight: 700;
     font-style: normal;
   }
   .sep {
@@ -288,10 +294,10 @@
     display: grid;
     min-width: 190px;
     padding: 6px;
-    border-radius: 12px;
-    background: var(--glass);
-    backdrop-filter: blur(10px);
-    box-shadow: 0 6px 20px rgba(60, 70, 50, 0.18);
+    border: 1px solid var(--line);
+    border-radius: var(--r-card);
+    background: var(--card);
+    box-shadow: var(--shadow);
   }
   .pop button {
     display: flex;
@@ -312,18 +318,21 @@
     align-items: center;
     gap: 6px;
     height: 30px;
-    padding: 0 12px;
-    border: 0;
-    border-radius: 999px;
-    background: var(--glass);
-    backdrop-filter: blur(8px);
-    color: var(--ink);
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-ctl);
+    background: var(--card);
+    box-shadow: var(--shadow);
+    color: var(--ok);
     font: inherit;
     font-size: 12px;
+    font-weight: 600;
     cursor: pointer;
   }
   .checks > button.warn {
-    color: #b3541e;
+    border-color: var(--warn-soft);
+    background: var(--warn-soft);
+    color: var(--warn);
   }
   .speed {
     display: flex;
@@ -367,26 +376,34 @@
   .tspeed {
     display: flex;
     gap: 2px;
+    padding: 2px;
+    border-radius: var(--r-ctl);
+    background: var(--track);
   }
   .tspeed button,
   .tsave {
     min-width: 30px;
     height: 28px;
     border: 0;
-    border-radius: 999px;
+    border-radius: 6px;
     background: transparent;
-    color: inherit;
+    color: var(--muted);
     font: inherit;
+    font-weight: 600;
     cursor: pointer;
   }
   .tspeed button.on {
-    background: #ffe9b8;
+    background: var(--card);
+    color: var(--ink);
+    box-shadow: 0 1px 2px rgba(18, 25, 51, 0.12);
   }
   .tsave {
     display: flex;
     align-items: center;
     gap: 4px;
     padding: 0 10px;
-    background: #f1eee3;
+    border-radius: var(--r-ctl);
+    background: var(--accent-soft);
+    color: var(--accent);
   }
 </style>

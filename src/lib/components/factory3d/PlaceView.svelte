@@ -66,7 +66,7 @@
     /* Starts under the top column and ends above the bottom column, so scrolling never slides under them. */
     padding: calc(var(--top-h, 112px) + 12px) 24px calc(var(--bottom-h, 100px) + 12px);
     overflow: clip;
-    background: linear-gradient(#ece8dc, #e0dccb);
+    background: var(--canvas);
     color: var(--ink);
   }
   .body {
@@ -86,21 +86,25 @@
   }
   .trail button,
   li button {
-    border: 0;
-    border-radius: 999px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-ctl);
     padding: 6px 12px;
-    background: var(--glass);
+    background: var(--card);
     color: inherit;
     font: inherit;
     cursor: pointer;
   }
   li button {
+    border-color: var(--accent);
     background: var(--accent);
     color: #fff;
+    font-weight: 600;
   }
   h2 {
     margin: 0;
     font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
   }
   h2 small {
     display: block;
@@ -123,8 +127,8 @@
     place-items: center;
     min-height: 180px;
     padding: 16px;
-    border: 2px dashed var(--line);
-    border-radius: 16px;
+    border: 1.5px dashed var(--faint);
+    border-radius: var(--r-card);
     text-align: center;
     color: var(--muted);
   }
@@ -140,8 +144,10 @@
     justify-content: space-between;
     align-items: center;
     padding: 10px 14px;
-    border-radius: 12px;
-    background: var(--glass);
+    border: 1px solid var(--line);
+    border-radius: var(--r-card);
+    background: var(--card);
+    box-shadow: var(--shadow);
   }
   .none {
     color: var(--muted);

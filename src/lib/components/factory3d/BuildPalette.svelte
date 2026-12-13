@@ -108,10 +108,11 @@
     max-width: 960px;
     display: flex;
     gap: 4px;
-    padding: 4px;
-    border-radius: 14px;
-    background: #fbfaf5;
-    box-shadow: 0 6px 20px rgba(60, 70, 50, 0.14);
+    padding: 5px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-card);
+    background: var(--card);
+    box-shadow: var(--shadow);
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -123,13 +124,13 @@
     justify-items: center;
     gap: 1px;
     padding: 5px 2px 3px;
-    border: 0;
+    border: 1px solid var(--line);
     border-radius: 10px;
-    background: #f1eee3;
-    color: #3f4637;
-    font:
-      600 9px system-ui,
-      sans-serif;
+    background: var(--card);
+    color: var(--ink-2);
+    font: inherit;
+    font-size: 9px;
+    font-weight: 600;
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
@@ -137,11 +138,18 @@
   }
   .ico:active {
     cursor: grabbing;
-    background: #ffe9b8;
+    border-color: var(--accent);
+    background: var(--accent-soft);
   }
+  /* The icon sits on a soft blue tile, like a console's object glyphs. */
   svg {
-    width: 24px;
-    height: 24px;
+    box-sizing: content-box;
+    width: 20px;
+    height: 20px;
+    padding: 3px;
+    border-radius: 7px;
+    background: var(--accent-soft);
+    color: var(--accent);
     fill: none;
     stroke: currentColor;
     stroke-width: 1.7;
@@ -160,20 +168,21 @@
     right: 3px;
     min-width: 16px;
     padding: 0 3px;
-    border-radius: 999px;
-    background: #e9a93b;
+    border-radius: 5px;
+    background: var(--ink);
     color: #fff;
     font-size: 9px;
     line-height: 15px;
   }
   .ico.belt {
-    background: #e6e0cf;
+    background: var(--line-2);
   }
   .reset {
     flex: 0 0 34px;
-    border: 0;
+    border: 1px solid var(--line);
     border-radius: 10px;
-    background: #f1eee3;
+    background: var(--line-2);
+    color: var(--ink-2);
     font-size: 18px;
     cursor: pointer;
   }

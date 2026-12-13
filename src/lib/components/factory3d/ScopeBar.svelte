@@ -105,22 +105,23 @@
     min-width: 0;
     max-width: 100%;
     height: 30px;
-    padding: 0 12px;
-    border: 0;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.9);
-    color: var(--ink, #1d2330);
+    padding: 0 11px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-ctl);
+    background: var(--card);
+    color: var(--ink-2);
     font: inherit;
     font-size: 12px;
+    font-weight: 500;
     cursor: pointer;
-    box-shadow: 0 4px 14px rgba(60, 70, 50, 0.12);
+    box-shadow: var(--shadow);
     flex: none;
   }
   .chip.name {
     flex: 0 1 auto;
   }
   .chip .lbl {
-    opacity: 0.65;
+    color: var(--muted);
   }
   .chip b {
     overflow: hidden;
@@ -128,9 +129,10 @@
     white-space: nowrap;
   }
   .chip.on {
-    background: #fff;
+    border-color: var(--accent-soft);
+    background: var(--accent-soft);
+    color: var(--accent);
     font-weight: 600;
-    outline: 2px solid #e9a93b;
   }
   .menu {
     position: absolute;
@@ -141,9 +143,10 @@
     gap: 4px;
     min-width: 180px;
     padding: 6px;
-    border-radius: 12px;
-    background: #fff;
-    box-shadow: 0 8px 24px rgba(40, 50, 40, 0.2);
+    border: 1px solid var(--line);
+    border-radius: var(--r-card);
+    background: var(--card);
+    box-shadow: var(--shadow);
   }
   .menu button {
     border: 0;
@@ -151,8 +154,12 @@
     text-align: left;
     font: inherit;
     font-size: 12px;
-    padding: 6px 8px;
-    border-radius: 8px;
+    padding: 7px 8px;
+    border-radius: 6px;
+    color: var(--ink-2);
     cursor: pointer;
+  }
+  .menu button:hover {
+    background: var(--line-2);
   }
 </style>
