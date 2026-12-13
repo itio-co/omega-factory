@@ -79,6 +79,8 @@ class ScopeState {
   /** The last started Scenario id (kept in local storage and only preselected on the Scenario page). */
   last = $state('');
   flame = $state(false);
+  /** The bottom strip's other tabs (UI only): the Journey stepper or the station table. */
+  tab = $state<'' | 'journey' | 'table'>('');
   metric = $state(ACTIVE.metrics.find((m) => m.default)?.id ?? ACTIVE.metrics[0]?.id ?? '');
   mine = $state<ScenarioT[]>(load());
   /** Bumped when a Scenario loads another pack, so the views rebuild from the new model. */

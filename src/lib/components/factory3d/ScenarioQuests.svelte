@@ -121,6 +121,13 @@
     font-weight: 600;
     cursor: pointer;
   }
+  /* Wide screens: the right panel slot, above the station table. */
+  @media (min-width: 1100px) {
+    .quests {
+      right: 10px;
+      max-height: calc(100dvh - 64px - 280px);
+    }
+  }
   @media (max-width: 759px) {
     .quests {
       right: 8px;

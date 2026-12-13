@@ -9,6 +9,8 @@
   import { untrack } from 'svelte';
   import { parseNav, type Nav, type ViewMode } from './nav';
   import PlaceView from './PlaceView.svelte';
+  import Journey from './Journey.svelte';
+  import StationTable from './StationTable.svelte';
   import { view } from './view.svelte';
   let {
     onclose,
@@ -153,10 +155,14 @@
         onworld={() => go('./world.html?focus=site:' + placeSite + '&level=6')}
       />{/if}
     <div class="topstack" data-testid="topstack" bind:this={topEl}>
-      <FlowChips />{@render top?.()}<ScopeBar />
+      {@render top?.()}<FlowChips />
     </div>
     <div class="bottomstack" data-testid="bottomstack" bind:this={bottomEl}>
-      {#if scopeState.flame}<FlameView />{/if}{@render bottom?.()}<TimeBar extra={time} {speed} />
+      <ScopeBar />{#if scopeState.flame}<FlameView />{/if}{#if scopeState.tab === 'journey'}<Journey
+        />{/if}{#if scopeState.tab === 'table'}<StationTable />{/if}{@render bottom?.()}<TimeBar
+        extra={time}
+        {speed}
+      />
     </div>
     {@render children?.()}
   </div>
@@ -197,9 +203,20 @@
   .bottomstack > :global(*) {
     pointer-events: auto;
   }
-  @media (max-width: 759px) {
+  @media (max-width: 1099px) {
     .topstack {
       right: 10px;
+    }
+  }
+  /* Wide screens: the Place panel and map keys take the right edge, the station table the bottom-right corner. */
+  @media (min-width: 1100px) {
+    .topstack {
+      right: 372px;
+    }
+    .bottomstack {
+      right: 430px;
+      align-items: flex-start;
+      padding-left: 10px;
     }
   }
 </style>

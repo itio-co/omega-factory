@@ -20,11 +20,23 @@
       s.closeSheet?.();
     }
     if (!s.flame && s.panel === 'build') s.panel = '';
+    if (!s.flame) s.tab = '';
     s.flame = !s.flame;
+  }
+  // Journey and Table share the bottom strip with the Flame: one panel at a time.
+  function tab(t: 'journey' | 'table') {
+    if (s.tab !== t) {
+      s.flame = false;
+      if (s.panel === 'build') s.panel = '';
+      s.closeTree?.();
+      s.closeSheet?.();
+    }
+    s.tab = s.tab === t ? '' : t;
   }
   function build() {
     if (s.panel !== 'build') {
       s.flame = false;
+      s.tab = '';
       s.closeTree?.();
       s.closeSheet?.();
     }
@@ -32,16 +44,16 @@
   }
 </script>
 
-<div class="chips" data-testid="scenario-chip-row">
-  <button
-    class="chip name"
-    data-testid="scenario-chip"
-    onclick={leave}
-    title="Back to the Scenario page"
-  >
-    <span class="lbl">Scenario</span><b>{active?.name ?? 'Free play'}</b>
-  </button>
+<div class="chips" data-testid="scenario-chip-row" role="tablist" aria-label="Panels">
   <div class="row">
+    <button
+      class="chip name"
+      data-testid="scenario-chip"
+      onclick={leave}
+      title="Back to the Scenario page"
+    >
+      <span class="lbl" aria-label="Scenario">‹</span><b>{active?.name ?? 'Free play'}</b>
+    </button>
     <button
       class="chip"
       class:on={s.flame}
@@ -65,6 +77,20 @@
       >{/if}
     <button
       class="chip"
+      class:on={s.tab === 'journey'}
+      aria-pressed={s.tab === 'journey'}
+      data-testid="journey-toggle"
+      onclick={() => tab('journey')}>Journey</button
+    >
+    <button
+      class="chip tabletab"
+      class:on={s.tab === 'table'}
+      aria-pressed={s.tab === 'table'}
+      data-testid="table-toggle"
+      onclick={() => tab('table')}>Stations</button
+    >
+    <button
+      class="chip"
       data-testid="views-menu"
       aria-expanded={menu}
       onclick={() => (menu = !menu)}>Views</button
@@ -86,17 +112,30 @@
 </div>
 
 <style>
+  /* The bottom tab strip: Scenario, Flame, Build, Quests, Journey, Stations, Views (scrolls sideways). */
   .chips {
     position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 6px;
     max-width: 100%;
   }
   .row {
     display: flex;
     gap: 6px;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 1px 1px 3px;
+  }
+  .row::-webkit-scrollbar {
+    display: none;
+  }
+  .chip.name {
+    max-width: 220px;
+  }
+  /* The docked station table already shows on wide screens. */
+  @media (min-width: 1100px) {
+    .tabletab {
+      display: none;
+    }
   }
   .chip {
     display: flex;
@@ -120,6 +159,10 @@
   .chip.name {
     flex: 0 1 auto;
   }
+  .chip .lbl,
+  .chip {
+    white-space: nowrap;
+  }
   .chip .lbl {
     color: var(--muted);
   }
@@ -136,8 +179,8 @@
   }
   .menu {
     position: absolute;
-    top: 72px;
-    left: 0;
+    bottom: calc(100% + 6px);
+    right: 0;
     z-index: 2;
     display: grid;
     gap: 4px;

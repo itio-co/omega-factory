@@ -9,21 +9,20 @@
     FlaskConical,
     RotateCcw,
     Save,
-    ShieldCheck,
     Sparkles,
-    TriangleAlert,
     Upload,
   } from '@lucide/svelte';
   import type { Session } from '../../session.svelte';
   import { gameIssues, gameSummary } from '../../game/model/bridge';
   import Factory3D from './Factory3D.svelte';
-  import ModelChecks from './ModelChecks.svelte';
   import { setLive } from './scene/core';
   import { scopeState } from './scope.svelte';
   import { bootScenarioPage, backToScenarios } from './scope.svelte';
   import ScenarioPage from './ScenarioPage.svelte';
   import ScenarioQuests from './ScenarioQuests.svelte';
   import BuildPalette from './BuildPalette.svelte';
+  import Kpis from './Kpis.svelte';
+  import NuriChrome from './NuriChrome.svelte';
   import { ACTIVE } from '../../game/model/active';
   import { claimGoal, goalProgress, objectiveProgress } from '../../game/model/goals';
 
@@ -40,8 +39,7 @@
     onimport: () => void;
     onreset: () => void;
   } = $props();
-  let files = $state(false),
-    checks = $state(false);
+  let files = $state(false);
   const game = $derived(session.editorGame);
   const issues = $derived(gameIssues(game).length);
   const gameOn = $derived(
@@ -195,19 +193,9 @@
         </nav>{/if}
     {/snippet}
     {#snippet top()}
-      <div class="checks">
-        <button
-          class:warn={issues > 0}
-          aria-expanded={checks}
-          aria-label="Model checks"
-          onclick={() => (checks = !checks)}
-          >{#if issues}<TriangleAlert size={16} />{issues} to check{:else}<ShieldCheck
-              size={16}
-            />Rules hold{/if}</button
-        >
-        {#if checks}<ModelChecks {game} />{/if}
-      </div>
+      <Kpis {game} {issues} />
     {/snippet}
+    <NuriChrome {session} />
     {#if scopeState.panel === 'quests'}<ScenarioQuests
         {session}
         onclose={() => (scopeState.panel = '')}
@@ -307,33 +295,6 @@
     font-size: 13px;
     padding: 8px 10px;
   }
-  .checks {
-    display: grid;
-    gap: 6px;
-    width: min(320px, calc(100vw - 100px));
-  }
-  .checks > button {
-    justify-self: start;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    height: 30px;
-    padding: 0 10px;
-    border: 1px solid var(--line);
-    border-radius: var(--r-ctl);
-    background: var(--card);
-    box-shadow: var(--shadow);
-    color: var(--ok);
-    font: inherit;
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .checks > button.warn {
-    border-color: var(--warn-soft);
-    background: var(--warn-soft);
-    color: var(--warn);
-  }
   .speed {
     display: flex;
   }
@@ -349,29 +310,6 @@
   .pop {
     right: 0;
     bottom: calc(100% + 8px);
-  }
-  /* Wide screens: the dock is a column down the right edge (out of the bottom stack). */
-  @media (min-width: 760px) {
-    .dock {
-      position: fixed;
-      right: 10px;
-      top: calc(64px + env(safe-area-inset-top));
-      width: auto;
-      flex-direction: column;
-      overflow: visible;
-    }
-    .speed {
-      flex-direction: column;
-    }
-    .sep {
-      width: auto;
-      height: 1px;
-      margin: 2px 6px;
-    }
-    .pop {
-      right: calc(100% + 8px);
-      bottom: 0;
-    }
   }
   .tspeed {
     display: flex;
