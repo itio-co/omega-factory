@@ -951,22 +951,51 @@ export function startBoard(container: HTMLElement) {
   // every time level. One low-poly model per shape (cargo `shape:` in the YAML), one InstancedMesh each. The gap
   // follows the belt's rate, the speed is one belt speed (faster with the sim speed, capped), and a belt into the
   // bottleneck ends in a still, touching queue at the input port. Positions come from beltItems.ts.
+  // Two-tone items: each part carries a vertex shade that multiplies the cargo colour, so a dark base (a pallet
+  // or tray, ~0.3) lifts the item off the belt whatever the cargo colour is.
+  const shade = (g: THREE.BufferGeometry, v: number) => {
+    const n = g.getAttribute('position').count;
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(v), 3));
+    return g.index ? g.toNonIndexed() : g;
+  };
+  const merged = (...gs: THREE.BufferGeometry[]) => mergeGeometries(gs);
+  const DARK = 0.28;
   const ITEM_GEO: Record<ItemShape, () => THREE.BufferGeometry> = {
-    chunk: () => new THREE.IcosahedronGeometry(0.12, 0).scale(1, 0.7, 0.85).translate(0, 0.08, 0),
-    slab: () => new THREE.BoxGeometry(0.26, 0.05, 0.2).translate(0, 0.025, 0),
-    // A spool lying across the belt, axis across the travel direction.
+    chunk: () =>
+      shade(new THREE.IcosahedronGeometry(0.12, 0).scale(1, 0.7, 0.85).translate(0, 0.08, 0), 1),
+    // Two plates on a dark tray.
+    slab: () =>
+      merged(
+        shade(new THREE.BoxGeometry(0.28, 0.03, 0.22).translate(0, 0.015, 0), DARK),
+        shade(new THREE.BoxGeometry(0.26, 0.035, 0.2).translate(0, 0.048, 0), 1),
+        shade(new THREE.BoxGeometry(0.26, 0.035, 0.2).translate(0.01, 0.086, 0.005), 0.85),
+      ),
+    // A spool lying across the belt, axis across the travel direction: cargo-coloured windings, dark core.
     coil: () =>
-      mergeGeometries([
-        new THREE.TorusGeometry(0.075, 0.04, 5, 9).rotateY(Math.PI / 2).translate(0, 0.115, 0),
-        new THREE.CylinderGeometry(0.04, 0.04, 0.16, 6).rotateZ(Math.PI / 2).translate(0, 0.115, 0),
-      ]),
-    // A small board with a raised chip on it.
+      merged(
+        shade(
+          new THREE.TorusGeometry(0.075, 0.04, 5, 9).rotateY(Math.PI / 2).translate(0, 0.115, 0),
+          1,
+        ),
+        shade(
+          new THREE.CylinderGeometry(0.04, 0.04, 0.18, 6)
+            .rotateZ(Math.PI / 2)
+            .translate(0, 0.115, 0),
+          DARK,
+        ),
+      ),
+    // A small board with a dark chip on it.
     board: () =>
-      mergeGeometries([
-        new THREE.BoxGeometry(0.26, 0.03, 0.2).translate(0, 0.015, 0),
-        new THREE.BoxGeometry(0.1, 0.03, 0.08).translate(0.03, 0.045, -0.02),
-      ]),
-    crate: () => new THREE.BoxGeometry(0.2, 0.18, 0.2).translate(0, 0.09, 0),
+      merged(
+        shade(new THREE.BoxGeometry(0.26, 0.03, 0.2).translate(0, 0.015, 0), 1),
+        shade(new THREE.BoxGeometry(0.1, 0.03, 0.08).translate(0.03, 0.045, -0.02), DARK),
+      ),
+    // A crate on a dark pallet.
+    crate: () =>
+      merged(
+        shade(new THREE.BoxGeometry(0.24, 0.04, 0.24).translate(0, 0.02, 0), DARK),
+        shade(new THREE.BoxGeometry(0.2, 0.17, 0.2).translate(0, 0.125, 0), 1),
+      ),
   };
   /** A built belt's items: its polyline (cumulative lengths), rate gap, queue and instance slots. */
   type Lane = {
@@ -1008,6 +1037,7 @@ export function startBoard(container: HTMLElement) {
   });
   // A light emissive lift, so items read against the belt and its blue trim.
   const itemMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
     roughness: 0.5,
     flatShading: true,
     emissive: '#ffffff',
