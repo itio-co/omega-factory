@@ -114,7 +114,7 @@
       class="morebtn"
       data-testid="tabs-more"
       aria-label="More tabs"
-      onclick={() => rowEl?.scrollBy({ left: 140, behavior: 'smooth' })}>›</button
+      onclick={() => rowEl?.scrollBy({ left: 140 })}>›</button
     >{/if}
   {#if menu}
     <div class="menu" data-testid="views-list">

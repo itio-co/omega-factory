@@ -9,7 +9,7 @@
 import { ITEM_SHAPES } from '../../game/model/schema';
 
 /** Centre-to-centre gap of touching items, in world units (one grid cell is 1). */
-export const ITEM_PITCH = 0.36;
+export const ITEM_PITCH = 0.45;
 /** Gap on the busiest belt of the line: a little air between items. */
 export const BUSY_GAP = ITEM_PITCH * 1.5;
 /** Belt speed at ×1, world units per real second. */

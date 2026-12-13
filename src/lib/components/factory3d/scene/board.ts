@@ -1006,7 +1006,13 @@ export function startBoard(container: HTMLElement) {
       colour: new THREE.Color(),
     };
   });
-  const itemMat = new THREE.MeshStandardMaterial({ roughness: 0.55, flatShading: true });
+  // A light emissive lift, so items read against the belt and its blue trim.
+  const itemMat = new THREE.MeshStandardMaterial({
+    roughness: 0.5,
+    flatShading: true,
+    emissive: '#ffffff',
+    emissiveIntensity: 0.12,
+  });
   const items = new Map<ItemShape, THREE.InstancedMesh>();
   for (const shape of ITEM_SHAPES) {
     const cap = lanes.filter((l) => l.shape === shape).reduce((a, l) => a + l.out.length, 0);
@@ -1057,7 +1063,7 @@ export function startBoard(container: HTMLElement) {
         const d = l.out[j];
         const yaw = laneAt(l, d, pos);
         const edge = Math.min(1, d / POP, (l.len - d) / POP);
-        const sc = 1.25 * show * Math.max(0.05, edge);
+        const sc = 1.6 * show * Math.max(0.05, edge);
         pos.y -= (1 - edge) * 0.12;
         itemScale.setScalar(sc);
         mtx.makeRotationY(yaw).scale(itemScale).setPosition(pos);
@@ -2146,6 +2152,13 @@ export function startBoard(container: HTMLElement) {
           (v) => Math.round(v * 1e4) / 1e4,
         ),
       damping: () => stage.controls.enableDamping,
+      // Frame a floor point from a distance (screenshots and close-up checks); instant, like every camera move.
+      lookAt: (x: number, z: number, d: number) => {
+        stage.controls.target.set(x, 0, z);
+        stage.camera.position.set(x + d * 0.35, d * 0.8, z + d * 0.75);
+        stage.controls.update();
+        stage.invalidate();
+      },
       hitGhost: (x: number, y: number) => {
         if (!gh) return false;
         ray.setFromCamera(ndc(x, y), stage.camera);
