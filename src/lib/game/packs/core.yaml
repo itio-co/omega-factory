@@ -35,7 +35,7 @@ flowKinds:
 cargo:
   - { id: ore, name: Ore, kind: raw, color: ore, phase: solid-bulk, spec: { density: 2500 }, lot: 1 }
   - { id: ingot, name: Ingot, kind: wip, color: ingot, phase: solid-discrete, spec: { dims: [ 0.6, 0.2, 0.1 ], unitMass: 94 } }
-  - { id: plate, name: Plate, kind: wip, color: plate, phase: solid-discrete, spec: { dims: [ 1, 0.5, 0.02 ], unitMass: 78 } }
+  - { id: plate, name: Plate, kind: wip, color: plate, phase: solid-discrete, shape: slab, spec: { dims: [ 1, 0.5, 0.02 ], unitMass: 78 } }
   - id: frame
     name: Frame
     kind: finished

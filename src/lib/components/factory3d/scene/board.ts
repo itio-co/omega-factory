@@ -17,11 +17,22 @@ import { ICONS } from './icons';
 import { beltKey, checkBelt } from '../../../game/model/belts';
 import { secondsOf } from '../../../game/model/time';
 import { scopeState } from '../scope.svelte';
-import { MOVER_HIDE_BELOW, levelRate, moverOpacity, sampleMovers } from '../movers';
+import { MOVER_HIDE_BELOW, levelRate, moverOpacity, sampleMovers, seedOf } from '../movers';
+import {
+  ITEM_SHAPES,
+  beltSpeed,
+  itemBudget,
+  itemDistances,
+  itemGap,
+  queueLength,
+  shapeOf,
+  type ItemShape,
+} from '../beltItems';
 import { view } from '../view.svelte';
 import {
   mountRoot,
   G,
+  cached,
   Hud,
   Stage,
   clamp01,
@@ -841,13 +852,33 @@ export function startBoard(container: HTMLElement) {
   }
 
   const ANCHOR_MAT = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 });
-  const ANCHOR_RIM = new THREE.MeshStandardMaterial({ color: '#2563eb', roughness: 0.4 });
-  /** An anchor pin: a white disc with a blue rim (bigger as a handle on the belt being edited). */
-  const anchorPin = (x: number, z: number, r: number) => {
+  const ANCHOR_RIM = new THREE.MeshStandardMaterial({ color: '#2563eb', roughness: 0.35 });
+  // Hover and selected: the head lights up.
+  const ANCHOR_HI = new THREE.MeshStandardMaterial({
+    color: '#60a5fa',
+    emissive: '#3b82f6',
+    emissiveIntensity: 0.7,
+    roughness: 0.3,
+  });
+  /**
+   * An anchor: a white post with a blue ring at its foot and a blue diamond head, taller than the port docks so
+   * the two never read alike. `k` scales it (1 on a built belt, bigger as a handle on the belt being edited).
+   */
+  const anchorPin = (x: number, z: number, k: number) => {
     const g = new THREE.Group();
-    g.add(part(G.cyl(r, r, 0.08, 20), ANCHOR_RIM, 0, 0, 0, false));
-    g.add(part(G.cyl(r * 0.62, r * 0.62, 0.1, 20), ANCHOR_MAT, 0, 0.02, 0, false));
-    g.position.set(x, BELT_Y + 0.14, z);
+    g.add(part(G.cyl(0.16 * k, 0.16 * k, 0.05, 16), ANCHOR_RIM, 0, 0.025, 0, false));
+    g.add(part(G.cyl(0.045 * k, 0.045 * k, 0.7, 8), ANCHOR_MAT, 0, 0.35, 0, false));
+    const head = part(
+      cached('anchor-head' + k, () => new THREE.OctahedronGeometry(0.15 * k, 0).scale(1, 1.25, 1)),
+      ANCHOR_RIM,
+      0,
+      0.78,
+      0,
+      false,
+    );
+    head.userData.head = true;
+    g.add(head);
+    g.position.set(x, BELT_Y + 0.08, z);
     return g;
   };
   // Ports: a dock on the footprint edge where each belt attaches. Inputs are white with a blue lip facing in;
@@ -861,6 +892,13 @@ export function startBoard(container: HTMLElement) {
     lampMat
       .set(c, new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.6 }))
       .get(c)!;
+  // Flat triangular arrows (local +z points out of the station).
+  const ARROW_OUT = cached('dock-arrow-out', () =>
+    new THREE.ConeGeometry(0.09, 0.16, 3).rotateX(Math.PI / 2).scale(1, 0.4, 1),
+  );
+  const ARROW_IN = cached('dock-arrow-in', () =>
+    new THREE.ConeGeometry(0.11, 0.18, 3).rotateX(-Math.PI / 2).scale(1, 0.4, 1),
+  );
   const FACING: Record<string, number> = {
     north: Math.PI,
     east: Math.PI / 2,
@@ -881,10 +919,14 @@ export function startBoard(container: HTMLElement) {
         d.add(part(G.rbox(0.58, 0.5, 0.16, 0.04), DOCK_WHITE, 0, 0.25, -0.1));
         d.add(part(G.rbox(0.58, 0.08, 0.2, 0.03), DOCK_BLUE, 0, 0.54, -0.1));
         d.add(part(G.rbox(0.34, 0.2, 0.05, 0.02), DOCK_BLUE, 0, 0.3, -0.005));
+        // A blue arrow on the cap points into the station: items go in here.
+        d.add(part(ARROW_IN, DOCK_BLUE, 0, 0.6, -0.1));
       } else {
         d.add(part(G.rbox(0.58, 0.5, 0.16, 0.04), DOCK_BLUE, 0, 0.25, -0.1));
         d.add(part(G.rbox(0.2, 0.09, 0.2, 0.03), lamp(STATUS[word] ?? STATUS.Idle), 0, 0.55, -0.1));
         d.add(part(G.rbox(0.34, 0.2, 0.05, 0.02), DOCK_WHITE, 0, 0.3, -0.005));
+        // A white arrow beside the lamp points out of the station, along the belt.
+        d.add(part(ARROW_OUT, DOCK_WHITE, 0.19, 0.53, -0.1));
       }
       d.rotation.y = FACING[side];
       // Several wall ports share the gate cell: step them along the wall.
@@ -902,50 +944,142 @@ export function startBoard(container: HTMLElement) {
   root.add(compact(docks));
   // Anchors on built belts: small pins where the belt's fixed waypoints are.
   const pins = new THREE.Group();
-  for (const rt of ROUTES) for (const [x, z] of rt.anchors ?? []) pins.add(anchorPin(x, z, 0.17));
+  for (const rt of ROUTES) for (const [x, z] of rt.anchors ?? []) pins.add(anchorPin(x, z, 1));
   root.add(compact(pins));
 
-  const PER = 4;
-  const packets = new THREE.InstancedMesh(
-    G.sphere(0.17),
-    new THREE.MeshStandardMaterial({
-      roughness: 0.35,
-      emissive: '#ffffff',
-      emissiveIntensity: 0.18,
-    }),
-    routes.length * PER,
-  );
-  packets.castShadow = true;
-  root.add(packets);
+  // Items on belts (owner, round 4; overrides decision 61 for conveyor items): every built belt shows its items at
+  // every time level. One low-poly model per shape (cargo `shape:` in the YAML), one InstancedMesh each. The gap
+  // follows the belt's rate, the speed is one belt speed (faster with the sim speed, capped), and a belt into the
+  // bottleneck ends in a still, touching queue at the input port. Positions come from beltItems.ts.
+  const ITEM_GEO: Record<ItemShape, () => THREE.BufferGeometry> = {
+    chunk: () => new THREE.IcosahedronGeometry(0.12, 0).scale(1, 0.7, 0.85).translate(0, 0.08, 0),
+    slab: () => new THREE.BoxGeometry(0.26, 0.05, 0.2).translate(0, 0.025, 0),
+    // A spool lying across the belt, axis across the travel direction.
+    coil: () =>
+      mergeGeometries([
+        new THREE.TorusGeometry(0.075, 0.04, 5, 9).rotateY(Math.PI / 2).translate(0, 0.115, 0),
+        new THREE.CylinderGeometry(0.04, 0.04, 0.16, 6).rotateZ(Math.PI / 2).translate(0, 0.115, 0),
+      ]),
+    // A small board with a raised chip on it.
+    board: () =>
+      mergeGeometries([
+        new THREE.BoxGeometry(0.26, 0.03, 0.2).translate(0, 0.015, 0),
+        new THREE.BoxGeometry(0.1, 0.03, 0.08).translate(0.03, 0.045, -0.02),
+      ]),
+    crate: () => new THREE.BoxGeometry(0.2, 0.18, 0.2).translate(0, 0.09, 0),
+  };
+  /** A built belt's items: its polyline (cumulative lengths), rate gap, queue and instance slots. */
+  type Lane = {
+    key: string;
+    shape: ItemShape;
+    pts: THREE.Vector3[];
+    cum: number[];
+    len: number;
+    gap: number;
+    queue: number;
+    travel: number;
+    out: Float32Array;
+    n: number;
+    colour: THREE.Color;
+  };
+  const cargoById = new Map(ACTIVE.cargo.map((c) => [c.id, c]));
+  const lanes: Lane[] = routes.map((r) => {
+    const rt = ROUTES.find((x) => x.from === r.from && x.to === r.to)!;
+    const pts = rt.pts.map(([x, z]) => new THREE.Vector3(x, BELT_Y + 0.08, z));
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + pts[i - 1].distanceTo(pts[i]));
+    const len = cum[cum.length - 1];
+    const bf = beltFlow(r.from, r.to);
+    const shape = shapeOf(cargoById.get(r.res));
+    return {
+      key: beltKey(r.from, r.to),
+      shape,
+      pts,
+      cum,
+      len,
+      gap: itemGap(bf?.rate ?? 0, maxRate),
+      queue: queueLength(len, statusOf.get(r.to) === 'Bottleneck' && (bf?.rate ?? 0) > 1e-9),
+      // Seeded start, so belts do not move in lockstep.
+      travel: (seedOf(r.id) % 997) / 97,
+      out: new Float32Array(itemBudget(len)),
+      n: 0,
+      colour: new THREE.Color(),
+    };
+  });
+  const itemMat = new THREE.MeshStandardMaterial({ roughness: 0.55, flatShading: true });
+  const items = new Map<ItemShape, THREE.InstancedMesh>();
+  for (const shape of ITEM_SHAPES) {
+    const cap = lanes.filter((l) => l.shape === shape).reduce((a, l) => a + l.out.length, 0);
+    if (!cap) continue;
+    const im = new THREE.InstancedMesh(ITEM_GEO[shape](), itemMat, cap);
+    im.castShadow = false;
+    im.count = 0;
+    im.frustumCulled = false;
+    root.add(im);
+    items.set(shape, im);
+  }
+  // Boards read as circuit boards (green) whatever the cargo colour; the rest wear their cargo colour.
+  const BOARD_GREEN = new THREE.Color('#2f8f4e');
   const paintPackets = () => {
     routes.forEach((r, i) => {
-      for (let k = 0; k < PER; k++) packets.setColorAt(i * PER + k, p.color(role(r.res)));
+      const l = lanes[i];
+      l.colour.copy(l.shape === 'board' ? BOARD_GREEN : new THREE.Color(p.color(role(r.res))));
     });
-    if (packets.instanceColor) packets.instanceColor.needsUpdate = true;
   };
   paintPackets();
   const mtx = new THREE.Matrix4(),
-    pos = new THREE.Vector3();
+    pos = new THREE.Vector3(),
+    itemScale = new THREE.Vector3();
   let phase = 0;
-  // Packets spawn at the route start (the inlet gate for incoming flow) and shrink into the
-  // end point (the outlet gate for outgoing flow).
+  let itemShow = 0;
+  /** Where an item at distance d along a lane sits, and its heading (yaw). */
+  const laneAt = (l: Lane, d: number, out: THREE.Vector3) => {
+    let i = 1;
+    while (i < l.cum.length - 1 && l.cum[i] < d) i++;
+    const a = l.pts[i - 1],
+      b = l.pts[i];
+    const seg = l.cum[i] - l.cum[i - 1];
+    const u = seg > 1e-9 ? (d - l.cum[i - 1]) / seg : 0;
+    out.lerpVectors(a, b, u);
+    return Math.atan2(b.x - a.x, b.z - a.z);
+  };
+  const POP = 0.25;
+  const used = {} as Record<ItemShape, number>;
+  // Items pop up out of the output port and sink into the input port over POP units of belt.
   const placePackets = (show: number) => {
-    routes.forEach((r, i) => {
-      for (let k = 0; k < PER; k++) {
-        const u = (phase * 0.2 + k / PER + i * 0.13) % 1;
-        r.curve.getPointAt(u, pos);
-        pos.y += 0.17;
-        const s = show * (u < 0.05 ? u / 0.05 : u > 0.95 ? (1 - u) / 0.05 : 1);
-        mtx.makeScale(s, s, s).setPosition(pos);
-        packets.setMatrixAt(i * PER + k, mtx);
+    itemShow = show;
+    for (const sh of ITEM_SHAPES) used[sh] = 0;
+    for (const l of lanes) {
+      const im = items.get(l.shape)!;
+      l.n = show > 0 ? itemDistances(l.len, l.gap, l.travel, l.queue, l.out) : 0;
+      let k = used[l.shape];
+      for (let j = 0; j < l.n; j++) {
+        const d = l.out[j];
+        const yaw = laneAt(l, d, pos);
+        const edge = Math.min(1, d / POP, (l.len - d) / POP);
+        const sc = 1.25 * show * Math.max(0.05, edge);
+        pos.y -= (1 - edge) * 0.12;
+        itemScale.setScalar(sc);
+        mtx.makeRotationY(yaw).scale(itemScale).setPosition(pos);
+        im.setMatrixAt(k, mtx);
+        im.setColorAt(k, l.colour);
+        k++;
       }
-    });
-    packets.instanceMatrix.needsUpdate = true;
+      used[l.shape] = k;
+    }
+    for (const [shape, im] of items) {
+      im.count = used[shape];
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    }
+  };
+  // The belt moves: travel grows with the capped belt speed while the line runs; paused, items stand still.
+  const advanceItems = (dt: number) => {
+    const v = beltSpeed(view.speed) * dt;
+    for (const l of lanes) l.travel += v;
   };
   placePackets(skipIntro ? 1 : 0);
-  // Movers vs routes (decision 61): routes are the default; packets and forklifts show only when time is slow enough.
-  const packetMat = packets.material as THREE.MeshStandardMaterial;
-  packetMat.transparent = true;
+  // Movers vs routes (decision 61): routes are the default; forklifts show only when time is slow enough.
   let moverAlpha = 0;
   let moverTime = { time: 's' as import('../../../game/model/time').TimeLevel, rate: 1 };
   const setMoverTime = (time: import('../../../game/model/time').TimeLevel) =>
@@ -1020,8 +1154,6 @@ export function startBoard(container: HTMLElement) {
     });
     moverAlpha += (target - moverAlpha) * Math.min(1, dt * 6 || 1);
     const show = moverAlpha > MOVER_HIDE_BELOW && shared.flow.matter;
-    packets.visible = show;
-    packetMat.opacity = moverAlpha;
     fkMesh.visible = show && fk.length > 0;
     (fkMesh.material as THREE.MeshStandardMaterial).opacity = moverAlpha;
     fk.forEach(({ f, off }, i) => {
@@ -1037,14 +1169,17 @@ export function startBoard(container: HTMLElement) {
     const rootEl = mountRoot().matches?.('[data-testid=factory3d]')
       ? (mountRoot() as HTMLElement)
       : mountRoot().querySelector<HTMLElement>('[data-testid=factory3d]');
-    if (rootEl)
+    if (rootEl) {
       rootEl.dataset.movers = target > MOVER_HIDE_BELOW && shared.flow.matter ? 'on' : 'off';
+      // Belt items are on at every time level (round 4); only the Matter filter hides them.
+      rootEl.dataset.beltItems = shared.flow.matter && itemShow > 0 ? 'on' : 'off';
+    }
   };
-  // Flow-kind filter: belts and their packets are the Matter layer of the board.
+  // Flow-kind filter: belts and their items are the Matter layer of the board.
   const applyFlow = () => {
     const on = shared.flow.matter;
     for (const r of routes) r.mesh.visible = on;
-    packets.visible = on && moverAlpha > MOVER_HIDE_BELOW;
+    for (const im of items.values()) im.visible = on;
     stage.invalidate();
   };
   const offShared = onShared(applyFlow);
@@ -1077,6 +1212,7 @@ export function startBoard(container: HTMLElement) {
     if (stage.playing && !reduced) {
       for (const b of built.values()) b.tick?.(t);
       phase += dt;
+      advanceItems(dt);
       placePackets(1);
 
       busy = true;
@@ -1626,12 +1762,13 @@ export function startBoard(container: HTMLElement) {
     }
     // Anchor handles: drag to move, tap to remove.
     bg.anchors.forEach(([x, z], i) => {
-      const h = anchorPin(x, z, 0.3);
+      const h = anchorPin(x, z, 1.5);
       h.userData.anchor = i;
       g.add(h);
     });
     root.add(g);
     bg.obj = g;
+    markAnchors();
     const ok = !bg.why && !!bg.from && !!bg.to;
     bar.dataset.state = ok ? 'valid' : 'invalid';
     q('ghost-accept').disabled = !ok;
@@ -1710,7 +1847,26 @@ export function startBoard(container: HTMLElement) {
     drawBeltGhost();
   };
   scopeState.beginBelt = beginBeltTool;
+  // The anchor under the mouse, or the one being dragged, lights up its head.
+  let hoverAnchor = -1;
+  const markAnchors = () => {
+    const lit = adrag ? adrag.i : hoverAnchor;
+    bg?.obj?.traverse((o) => {
+      if (!o.userData.head) return;
+      const i = o.parent?.userData.anchor as number | undefined;
+      (o as THREE.Mesh).material = i === lit ? ANCHOR_HI : ANCHOR_RIM;
+      o.scale.setScalar(i === lit ? 1.2 : 1);
+    });
+    stage.invalidate();
+  };
   const onBeltMove = (e: PointerEvent) => {
+    if (bg && !adrag && !bdrag && e.pointerType === 'mouse') {
+      const ai = anchorHit(e.clientX, e.clientY);
+      if (ai !== hoverAnchor) {
+        hoverAnchor = ai;
+        markAnchors();
+      }
+    }
     if (bg && adrag && e.pointerId === adrag.id) {
       if (!adrag.moved && Math.hypot(e.clientX - adrag.x, e.clientY - adrag.y) < 8) return;
       adrag.moved = true;
@@ -1834,6 +1990,7 @@ export function startBoard(container: HTMLElement) {
       const ai = anchorHit(e.clientX, e.clientY);
       if (ai >= 0) {
         adrag = { id: e.pointerId, i: ai, moved: false, x: e.clientX, y: e.clientY };
+        markAnchors();
       } else if (beltArmed && !bg.from) {
         if (!id) return;
         bg.from = id;
@@ -2080,6 +2237,25 @@ export function startBoard(container: HTMLElement) {
       // A grid point on screen (for anchors and floor taps).
       at: (x: number, z: number) => toScreen(x, 0, z),
       belts: () => ROUTES.map((r) => beltKey(r.from, r.to)),
+      playing: () => stage.playing,
+      // Items on each built belt: how many, their shape, and where the first one is (world x, y, z). The ghost
+      // belt is not built, so it has none.
+      beltItems: () =>
+        Object.fromEntries(
+          lanes.map((l) => {
+            const at = new THREE.Vector3();
+            if (l.n) laneAt(l, l.out[0], at);
+            return [
+              l.key,
+              {
+                count: l.n,
+                shape: l.shape,
+                queue: l.queue,
+                first: l.n ? [at.x, at.y, at.z].map((v) => Math.round(v * 1000) / 1000) : null,
+              },
+            ];
+          }),
+        ),
       beltAt: (key: string) => {
         const rt = ROUTES.find((r) => beltKey(r.from, r.to) === key);
         if (!rt) return null;

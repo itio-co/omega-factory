@@ -37,6 +37,10 @@
   } = $props();
   let bottomEl: HTMLDivElement | undefined = $state();
   let topEl: HTMLDivElement | undefined = $state();
+  // The board reads the sim speed from the shared view (belt items move faster with it).
+  $effect(() => {
+    view.speed = speed ?? 1;
+  });
   // The bottom stack (Flame, dock, time bar) is one column, so nothing overlaps. Sheets and panels sit above it.
   $effect(() => {
     if (!bottomEl || !root) return;

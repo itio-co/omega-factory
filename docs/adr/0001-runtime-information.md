@@ -231,6 +231,7 @@ When time is sped up, a forklift (or a ship, truck, train or plane) would look l
 - **Coarse time levels** (shift, day, month, year): routes plus average numbers, no movers.
 - **All transport modes** follow the rule, on the globe (shipping lanes, roads, rail, air) and in the Place View and Floor Plan (paths, belts).
 - **Data:** routes come from YAML paths (`factory.paths`, world routes and links). Movers are samples generated from the rate with a seeded RNG, per the statistical-lots rule; they are never stored.
+- **Exception, items on belts (owner, 2026-12-13, round 4; overrides this rule for conveyor items only):** every built belt on the Floor Plan shows its items moving, at every time level, including the default (day). One low-poly model per item shape (cargo `shape:` in the YAML: chunk, slab, coil, board, crate). The belt runs at one visual speed, faster with the sim speed (×2, ×4, ×8) but capped so items stay readable; the gap between items follows the belt's rate, so a starved belt is nearly empty; a belt into the bottleneck ends in a still, touching queue at the input port; paused, items stand still. A ghost belt has no items until it is accepted. Forklifts and every other mover still follow the rule above (`data-movers`); belt items report as `data-belt-items`. Code: `beltItems.ts`.
 
 ### Position on demand
 

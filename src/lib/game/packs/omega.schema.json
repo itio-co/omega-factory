@@ -115,6 +115,16 @@
               "gas"
             ]
           },
+          "shape": {
+            "type": "string",
+            "enum": [
+              "chunk",
+              "slab",
+              "coil",
+              "board",
+              "crate"
+            ]
+          },
           "unit": {
             "type": "string"
           },

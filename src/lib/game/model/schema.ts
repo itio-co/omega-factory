@@ -43,6 +43,8 @@ export const FlowKind: z.ZodType<FlowKindIn> = z.lazy(() =>
 );
 
 const qty = z.union([z.string(), z.number()]);
+/** How one item of a cargo looks on a belt in the 3D board (one low-poly model per shape). */
+export const ITEM_SHAPES = ['chunk', 'slab', 'coil', 'board', 'crate'] as const;
 export const Cargo = z
   .object({
     id,
@@ -51,6 +53,9 @@ export const Cargo = z
     color: z.string().optional(),
     /** Matter only (required there): how it is counted and which containers can hold it. */
     phase: z.enum(PHASES).optional(),
+    /** Item model on a belt: chunk (ore), slab (plate), coil (cable), board (circuit), crate. Default: chunk for
+     * solid-bulk, else crate. */
+    shape: z.enum(ITEM_SHAPES).optional(),
     /** Counting unit for flow rates of this cargo, e.g. pcs, t, m3, MW, USD. */
     unit: z.string().optional(),
     spec: z
