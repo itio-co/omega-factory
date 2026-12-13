@@ -71,6 +71,9 @@
     const show = async (nav: Nav) => {
       const my = ++gen;
       const core = await import('./scene/core');
+      // A newer show() started while this one awaited: it owns the stage now (a late older call would remove
+      // the newer #stage and leave the board drawing into a detached div: a blank scene on phones).
+      if (my !== gen) return;
       // A game Scenario stays on its one Floor Plan: no Place View, no World map.
       if (core.navLocked() && nav.mode !== 'floor') return;
       current?.dispose();
