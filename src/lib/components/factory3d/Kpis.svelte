@@ -4,9 +4,15 @@
   import ModelChecks from './ModelChecks.svelte';
   import { facts } from './nuri.svelte';
   // Top-left KPI cards: icon tile, label, big number, small delta (a console overview of the line).
-  let { game, issues }: { game: ComponentProps<typeof ModelChecks>['game']; issues: number } =
-    $props();
-  let checks = $state(false);
+  let {
+    game,
+    issues,
+    checks = $bindable(false),
+  }: {
+    game: ComponentProps<typeof ModelChecks>['game'];
+    issues: number;
+    checks?: boolean;
+  } = $props();
   const f = $derived(facts());
   const delta = $derived(f.target === null ? null : Math.round(f.out - f.target));
 </script>
@@ -143,10 +149,16 @@
     background: var(--card);
     box-shadow: var(--shadow);
   }
-  /* Phones: compact cards in a strip that scrolls sideways. */
+  /* Phones: three equal compact cards across the width (nothing scrolls off-screen). */
   @media (max-width: 759px) {
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      width: 100%;
+      overflow: visible;
+    }
     .kpi {
-      min-width: 128px;
+      min-width: 0;
       padding: 7px 10px 7px 7px;
       gap: 8px;
     }
@@ -160,6 +172,19 @@
     }
     i {
       display: none;
+    }
+    .txt,
+    b {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+  @media (max-width: 419px) {
+    .tile {
+      display: none;
+    }
+    .kpi {
+      padding-left: 10px;
     }
   }
 </style>

@@ -39,7 +39,8 @@
     onimport: () => void;
     onreset: () => void;
   } = $props();
-  let files = $state(false);
+  let files = $state(false),
+    checks = $state(false);
   const game = $derived(session.editorGame);
   const issues = $derived(gameIssues(game).length);
   const gameOn = $derived(
@@ -193,7 +194,7 @@
         </nav>{/if}
     {/snippet}
     {#snippet top()}
-      <Kpis {game} {issues} />
+      <Kpis {game} {issues} bind:checks />
     {/snippet}
     <NuriChrome {session} />
     {#if scopeState.panel === 'quests'}<ScenarioQuests
