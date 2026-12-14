@@ -12,6 +12,81 @@
         "$ref": "#/$defs/__schema0"
       }
     },
+    "models": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "import",
+              "export",
+              "storage",
+              "buffer",
+              "smelter",
+              "press",
+              "assembler",
+              "power"
+            ]
+          },
+          "ports": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                },
+                "dir": {
+                  "type": "string",
+                  "enum": [
+                    "in",
+                    "out"
+                  ]
+                },
+                "side": {
+                  "type": "string",
+                  "enum": [
+                    "north",
+                    "east",
+                    "south",
+                    "west"
+                  ]
+                },
+                "at": {
+                  "default": 0.5,
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "kind": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                },
+                "belts": {
+                  "default": 1,
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "id",
+                "dir"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "ports"
+        ],
+        "additionalProperties": false
+      }
+    },
     "cargo": {
       "type": "array",
       "items": {
@@ -38,6 +113,16 @@
               "solid-bulk",
               "liquid",
               "gas"
+            ]
+          },
+          "shape": {
+            "type": "string",
+            "enum": [
+              "chunk",
+              "slab",
+              "coil",
+              "board",
+              "crate"
             ]
           },
           "unit": {
@@ -1138,6 +1223,31 @@
                 "minimum": 0
               },
               "path": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              },
+              "fromPort": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$"
+              },
+              "toPort": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$"
+              },
+              "anchors": {
                 "type": "array",
                 "items": {
                   "type": "array",

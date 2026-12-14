@@ -11,6 +11,20 @@
     ACTIVE.factory.components.filter((c) => c.type === 'machine' && c.count !== undefined),
   );
   let menu = $state(false);
+  // When the tabs do not fit (narrow phones), the row scrolls sideways: a fade and a › button show there is more.
+  let rowEl: HTMLDivElement | undefined = $state();
+  let more = $state(false);
+  const measure = () => {
+    if (rowEl) more = rowEl.scrollLeft + rowEl.clientWidth < rowEl.scrollWidth - 2;
+  };
+  $effect(() => {
+    if (!rowEl) return;
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(rowEl);
+    for (const c of rowEl.children) ro.observe(c);
+    return () => ro.disconnect();
+  });
   function leave() {
     if (confirm('Back to the Scenario page?')) backToScenarios();
   }
@@ -20,11 +34,23 @@
       s.closeSheet?.();
     }
     if (!s.flame && s.panel === 'build') s.panel = '';
+    if (!s.flame) s.tab = '';
     s.flame = !s.flame;
+  }
+  // Journey and Table share the bottom strip with the Flame: one panel at a time.
+  function tab(t: 'journey' | 'table') {
+    if (s.tab !== t) {
+      s.flame = false;
+      if (s.panel === 'build') s.panel = '';
+      s.closeTree?.();
+      s.closeSheet?.();
+    }
+    s.tab = s.tab === t ? '' : t;
   }
   function build() {
     if (s.panel !== 'build') {
       s.flame = false;
+      s.tab = '';
       s.closeTree?.();
       s.closeSheet?.();
     }
@@ -32,16 +58,16 @@
   }
 </script>
 
-<div class="chips" data-testid="scenario-chip-row">
-  <button
-    class="chip name"
-    data-testid="scenario-chip"
-    onclick={leave}
-    title="Back to the Scenario page"
-  >
-    <span class="lbl">Scenario</span><b>{active?.name ?? 'Free play'}</b>
-  </button>
-  <div class="row">
+<div class="chips" data-testid="scenario-chip-row" role="tablist" aria-label="Panels">
+  <div class="row" class:more bind:this={rowEl} onscroll={measure}>
+    <button
+      class="chip name"
+      data-testid="scenario-chip"
+      onclick={leave}
+      title="Back to the Scenario page"
+    >
+      <span class="lbl" aria-label="Scenario">‹</span><b>{active?.name ?? 'Free play'}</b>
+    </button>
     <button
       class="chip"
       class:on={s.flame}
@@ -65,11 +91,31 @@
       >{/if}
     <button
       class="chip"
+      class:on={s.tab === 'journey'}
+      aria-pressed={s.tab === 'journey'}
+      data-testid="journey-toggle"
+      onclick={() => tab('journey')}>Journey</button
+    >
+    <button
+      class="chip tabletab"
+      class:on={s.tab === 'table'}
+      aria-pressed={s.tab === 'table'}
+      data-testid="table-toggle"
+      onclick={() => tab('table')}>Stations</button
+    >
+    <button
+      class="chip"
       data-testid="views-menu"
       aria-expanded={menu}
       onclick={() => (menu = !menu)}>Views</button
     >
   </div>
+  {#if more}<button
+      class="morebtn"
+      data-testid="tabs-more"
+      aria-label="More tabs"
+      onclick={() => rowEl?.scrollBy({ left: 140 })}>›</button
+    >{/if}
   {#if menu}
     <div class="menu" data-testid="views-list">
       {#each views as v (v.id)}
@@ -86,17 +132,60 @@
 </div>
 
 <style>
+  /* The bottom tab strip: Scenario, Flame, Build, Quests, Journey, Stations, Views (scrolls sideways). */
   .chips {
     position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 6px;
     max-width: 100%;
   }
   .row {
     display: flex;
     gap: 6px;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 1px 1px 3px;
+  }
+  .row::-webkit-scrollbar {
+    display: none;
+  }
+  /* More tabs off to the right: the row fades out under a › button. */
+  .row.more {
+    mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent calc(100% - 8px));
+  }
+  .morebtn {
+    position: absolute;
+    right: 0;
+    top: 1px;
+    width: 28px;
+    height: 30px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-ctl);
+    background: var(--card);
+    color: var(--accent);
+    font: inherit;
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1;
+    box-shadow: var(--shadow);
+    cursor: pointer;
+  }
+  /* Narrow phones: tighter tabs, so the whole row fits on most of them. */
+  @media (max-width: 480px) {
+    .row {
+      gap: 4px;
+    }
+    .chip {
+      padding: 0 8px;
+    }
+  }
+  .chip.name {
+    max-width: 220px;
+  }
+  /* The docked station table already shows on wide screens. */
+  @media (min-width: 1100px) {
+    .chip.tabletab {
+      display: none;
+    }
   }
   .chip {
     display: flex;
@@ -105,22 +194,27 @@
     min-width: 0;
     max-width: 100%;
     height: 30px;
-    padding: 0 12px;
-    border: 0;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.9);
-    color: var(--ink, #1d2330);
+    padding: 0 11px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-ctl);
+    background: var(--card);
+    color: var(--ink-2);
     font: inherit;
     font-size: 12px;
+    font-weight: 500;
     cursor: pointer;
-    box-shadow: 0 4px 14px rgba(60, 70, 50, 0.12);
+    box-shadow: var(--shadow);
     flex: none;
   }
   .chip.name {
     flex: 0 1 auto;
   }
+  .chip .lbl,
+  .chip {
+    white-space: nowrap;
+  }
   .chip .lbl {
-    opacity: 0.65;
+    color: var(--muted);
   }
   .chip b {
     overflow: hidden;
@@ -128,22 +222,24 @@
     white-space: nowrap;
   }
   .chip.on {
-    background: #fff;
+    border-color: var(--accent-soft);
+    background: var(--accent-soft);
+    color: var(--accent);
     font-weight: 600;
-    outline: 2px solid #e9a93b;
   }
   .menu {
     position: absolute;
-    top: 72px;
-    left: 0;
+    bottom: calc(100% + 6px);
+    right: 0;
     z-index: 2;
     display: grid;
     gap: 4px;
     min-width: 180px;
     padding: 6px;
-    border-radius: 12px;
-    background: #fff;
-    box-shadow: 0 8px 24px rgba(40, 50, 40, 0.2);
+    border: 1px solid var(--line);
+    border-radius: var(--r-card);
+    background: var(--card);
+    box-shadow: var(--shadow);
   }
   .menu button {
     border: 0;
@@ -151,8 +247,12 @@
     text-align: left;
     font: inherit;
     font-size: 12px;
-    padding: 6px 8px;
-    border-radius: 8px;
+    padding: 7px 8px;
+    border-radius: 6px;
+    color: var(--ink-2);
     cursor: pointer;
+  }
+  .menu button:hover {
+    background: var(--line-2);
   }
 </style>

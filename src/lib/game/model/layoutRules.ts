@@ -28,8 +28,31 @@ export type Machine = {
   output: string | null;
   rate: string;
   note: string;
+  /** The docks belts attach to, from the model kind's ports (YAML `models:`). */
+  ports?: Port[];
 };
-export type Belt = { from: string; to: string; res: string; pts: [number, number][] };
+export type Side = 'north' | 'east' | 'south' | 'west';
+export type Port = {
+  id: string;
+  dir: 'in' | 'out';
+  side?: Side;
+  at: number;
+  kind?: string;
+  belts: number;
+};
+/**
+ * A belt: from an output port of `from` through the anchors in order to an input port of `to`; pts is the
+ * routed polyline (orthogonal, on the half-cell lattice).
+ */
+export type Belt = {
+  from: string;
+  to: string;
+  res: string;
+  pts: [number, number][];
+  fromPort?: string;
+  toPort?: string;
+  anchors?: [number, number][];
+};
 export type Cable = { from: string; to: string; res: string };
 export type Stock = { id: string; item: string; cap: number; slots: number; levels: number };
 export type Layout = {
@@ -78,6 +101,10 @@ export function layoutOf(f: FactoryT, isMatter: (cargo: string) => boolean): Lay
         to: fl.to,
         res: fl.cargo,
         pts: (fl.path ?? []).map((p) => [p[0], p[1]] as [number, number]),
+        ...(fl.fromPort ? { fromPort: fl.fromPort } : {}),
+        ...(fl.toPort ? { toPort: fl.toPort } : {}),
+        // A path written before ports only picks the ports nearest its ends; anchors are explicit.
+        anchors: (fl.anchors ?? []).map((p) => [p[0], p[1]] as [number, number]),
       })),
     cables: f.flows
       .filter((fl) => !isMatter(fl.cargo))
@@ -97,6 +124,29 @@ export function layoutOf(f: FactoryT, isMatter: (cargo: string) => boolean): Lay
 }
 
 export const isGate = (m: Machine) => m.section === null;
+const SIDES: Side[] = ['north', 'east', 'south', 'west'];
+/** The side a port faces with its machine turned (rot quarter turns clockwise). */
+export const portSide = (m: Machine, p: Port): Side | null =>
+  p.side ? SIDES[(SIDES.indexOf(p.side) + m.rot) % 4] : null;
+/**
+ * Where a port sits on the grid: on the footprint edge, `at` of the way clockwise along its side, snapped to
+ * the half cell. Wall ports (no side, or any port of a gate) sit at the gate cell.
+ */
+export function portPoint(m: Machine, p: Port): [number, number] {
+  const side = portSide(m, p);
+  if (!side || isGate(m)) return [m.cell[0], m.cell[1]];
+  const [x0, z0] = m.cell,
+    x1 = x0 + m.size[0],
+    z1 = z0 + m.size[1];
+  const h = (v: number) => Math.round(v * 2) / 2 + 0;
+  const t = p.at;
+  if (side === 'north') return [h(x0 + t * (x1 - x0)), z0];
+  if (side === 'east') return [x1, h(z0 + t * (z1 - z0))];
+  if (side === 'south') return [h(x1 - t * (x1 - x0)), z1];
+  return [x0, h(z1 - t * (z1 - z0))];
+}
+export const portOf = (m: Machine | undefined, id: string | undefined) =>
+  id ? m?.ports?.find((p) => p.id === id) : undefined;
 export const sectionRect = (s: Section) => ({
   x0: s.origin[0],
   z0: s.origin[1],
@@ -219,6 +269,26 @@ export function layoutIssues(L: Layout): Issue[] {
       [A, rt.pts[0]],
       [B, rt.pts[rt.pts.length - 1]],
     ];
+    const dirs = [
+      [A, rt.fromPort, 'out', rt.pts[0]],
+      [B, rt.toPort, 'in', rt.pts[rt.pts.length - 1]],
+    ] as const;
+    for (const [m, pid, dir, [x, z]] of dirs) {
+      if (!pid) continue;
+      const port = portOf(m, pid);
+      if (!port)
+        err(tag + ': ' + m.id + ' has no port ' + pid, ...p(dir === 'out' ? 'fromPort' : 'toPort'));
+      else if (port.dir !== dir)
+        err(tag + ': port ' + pid + ' of ' + m.id + ' is an ' + port.dir + 'put', ...p());
+      else {
+        const [px, pz] = portPoint(m, port);
+        if (px !== x || pz !== z)
+          err(
+            tag + ' does not ' + (dir === 'out' ? 'start' : 'end') + ' at port ' + pid,
+            ...p('path'),
+          );
+      }
+    }
     for (const [m, [x, z]] of ends) {
       if (isGate(m)) {
         if (x !== m.cell[0] || z !== m.cell[1])

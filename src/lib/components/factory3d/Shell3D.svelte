@@ -9,21 +9,20 @@
     FlaskConical,
     RotateCcw,
     Save,
-    ShieldCheck,
     Sparkles,
-    TriangleAlert,
     Upload,
   } from '@lucide/svelte';
   import type { Session } from '../../session.svelte';
   import { gameIssues, gameSummary } from '../../game/model/bridge';
   import Factory3D from './Factory3D.svelte';
-  import ModelChecks from './ModelChecks.svelte';
   import { setLive } from './scene/core';
   import { scopeState } from './scope.svelte';
   import { bootScenarioPage, backToScenarios } from './scope.svelte';
   import ScenarioPage from './ScenarioPage.svelte';
   import ScenarioQuests from './ScenarioQuests.svelte';
   import BuildPalette from './BuildPalette.svelte';
+  import Kpis from './Kpis.svelte';
+  import NuriChrome from './NuriChrome.svelte';
   import { ACTIVE } from '../../game/model/active';
   import { claimGoal, goalProgress, objectiveProgress } from '../../game/model/goals';
 
@@ -195,19 +194,9 @@
         </nav>{/if}
     {/snippet}
     {#snippet top()}
-      <div class="checks">
-        <button
-          class:warn={issues > 0}
-          aria-expanded={checks}
-          aria-label="Model checks"
-          onclick={() => (checks = !checks)}
-          >{#if issues}<TriangleAlert size={16} />{issues} to check{:else}<ShieldCheck
-              size={16}
-            />Rules hold{/if}</button
-        >
-        {#if checks}<ModelChecks {game} />{/if}
-      </div>
+      <Kpis {game} {issues} bind:checks />
     {/snippet}
+    <NuriChrome {session} />
     {#if scopeState.panel === 'quests'}<ScenarioQuests
         {session}
         onclose={() => (scopeState.panel = '')}
@@ -227,9 +216,10 @@
     align-items: center;
     gap: 4px;
     padding: 6px;
-    border-radius: 16px;
-    background: #fbfaf5;
-    box-shadow: 0 6px 20px rgba(60, 70, 50, 0.14);
+    border: 1px solid var(--line);
+    border-radius: var(--r-card);
+    background: var(--card);
+    box-shadow: var(--shadow);
     overflow-x: auto;
     justify-content: space-between;
   }
@@ -241,17 +231,21 @@
     min-width: 52px;
     padding: 6px 4px;
     border: 0;
-    border-radius: 10px;
+    border-radius: var(--r-ctl);
     background: transparent;
-    color: var(--ink);
+    color: var(--ink-2);
     font: inherit;
     font-size: 10px;
+    font-weight: 500;
     cursor: pointer;
   }
-  .dock button:hover,
+  .dock button:hover {
+    background: var(--line-2);
+  }
   .dock button[aria-expanded='true'],
   .dock .speed button.on {
-    background: rgba(233, 169, 59, 0.22);
+    background: var(--accent-soft);
+    color: var(--accent);
   }
   .dock i {
     position: absolute;
@@ -259,10 +253,11 @@
     right: 8px;
     min-width: 15px;
     padding: 0 4px;
-    border-radius: 8px;
+    border-radius: 5px;
     background: var(--accent);
     color: #fff;
     font-size: 9px;
+    font-weight: 700;
     font-style: normal;
   }
   .sep {
@@ -288,10 +283,10 @@
     display: grid;
     min-width: 190px;
     padding: 6px;
-    border-radius: 12px;
-    background: var(--glass);
-    backdrop-filter: blur(10px);
-    box-shadow: 0 6px 20px rgba(60, 70, 50, 0.18);
+    border: 1px solid var(--line);
+    border-radius: var(--r-card);
+    background: var(--card);
+    box-shadow: var(--shadow);
   }
   .pop button {
     display: flex;
@@ -300,30 +295,6 @@
     gap: 8px;
     font-size: 13px;
     padding: 8px 10px;
-  }
-  .checks {
-    display: grid;
-    gap: 6px;
-    width: min(320px, calc(100vw - 100px));
-  }
-  .checks > button {
-    justify-self: start;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    height: 30px;
-    padding: 0 12px;
-    border: 0;
-    border-radius: 999px;
-    background: var(--glass);
-    backdrop-filter: blur(8px);
-    color: var(--ink);
-    font: inherit;
-    font-size: 12px;
-    cursor: pointer;
-  }
-  .checks > button.warn {
-    color: #b3541e;
   }
   .speed {
     display: flex;
@@ -341,52 +312,37 @@
     right: 0;
     bottom: calc(100% + 8px);
   }
-  /* Wide screens: the dock is a column down the right edge (out of the bottom stack). */
-  @media (min-width: 760px) {
-    .dock {
-      position: fixed;
-      right: 10px;
-      top: calc(64px + env(safe-area-inset-top));
-      width: auto;
-      flex-direction: column;
-      overflow: visible;
-    }
-    .speed {
-      flex-direction: column;
-    }
-    .sep {
-      width: auto;
-      height: 1px;
-      margin: 2px 6px;
-    }
-    .pop {
-      right: calc(100% + 8px);
-      bottom: 0;
-    }
-  }
   .tspeed {
     display: flex;
     gap: 2px;
+    padding: 2px;
+    border-radius: var(--r-ctl);
+    background: var(--track);
   }
   .tspeed button,
   .tsave {
     min-width: 30px;
     height: 28px;
     border: 0;
-    border-radius: 999px;
+    border-radius: 6px;
     background: transparent;
-    color: inherit;
+    color: var(--muted);
     font: inherit;
+    font-weight: 600;
     cursor: pointer;
   }
   .tspeed button.on {
-    background: #ffe9b8;
+    background: var(--card);
+    color: var(--ink);
+    box-shadow: 0 1px 2px rgba(18, 25, 51, 0.12);
   }
   .tsave {
     display: flex;
     align-items: center;
     gap: 4px;
     padding: 0 10px;
-    background: #f1eee3;
+    border-radius: var(--r-ctl);
+    background: var(--accent-soft);
+    color: var(--accent);
   }
 </style>

@@ -73,11 +73,15 @@ for (const vp of [
       await page.waitForTimeout(800);
       // Under load a tap can land before Build has settled; tap again until the belt is selected.
       const bar = page.getByTestId('ghost-bar');
+      // The ghost state, not the bar (drawn a frame later): a second tap on a selected belt edits it.
+      const picked = () =>
+        f3d<{ replace: string | null } | null>('beltGhost').then((g) => g?.replace ?? null);
       await expect(async () => {
-        if (await bar.isVisible()) return;
+        if ((await picked()) === 'cable>circuit') return;
         await tap(await f3d<Pt>('beltPick', 'cable>circuit'));
-        await expect(bar).toBeVisible({ timeout: 1500 });
-      }).toPass({ timeout: 15000 });
+        await expect.poll(picked, { timeout: 3000 }).toBe('cable>circuit');
+      }).toPass({ timeout: 30000 });
+      await expect(bar).toBeVisible();
       expect(await f3d<{ replace: string | null } | null>('beltGhost')).toMatchObject({
         replace: 'cable>circuit',
       });

@@ -20,7 +20,7 @@ void:
 cargo:
   - { id: ore, name: Ore, kind: raw, color: ore, phase: solid-bulk, spec: { density: 2500 }, lot: 1 }
   - { id: ingot, name: Ingot, kind: wip, color: ingot, phase: solid-discrete, spec: { dims: [ 0.6, 0.2, 0.1 ], unitMass: 94 } }
-  - { id: plate, name: Plate, kind: wip, color: plate, phase: solid-discrete, spec: { dims: [ 1, 0.5, 0.02 ], unitMass: 78 } }
+  - { id: plate, name: Plate, kind: wip, color: plate, phase: solid-discrete, shape: slab, spec: { dims: [ 1, 0.5, 0.02 ], unitMass: 78 } }
   - id: frame
     name: Frame
     kind: finished
@@ -37,10 +37,10 @@ cargo:
   # The circuit chain.
   - { id: iron-ore, name: Iron ore, kind: raw, color: ore, phase: solid-bulk, spec: { density: 2500 }, lot: 1 }
   - { id: copper-ore, name: Copper ore, kind: raw, color: ore, phase: solid-bulk, spec: { density: 2500 }, lot: 1 }
-  - { id: iron-plate, name: Iron plate, kind: wip, color: plate, phase: solid-discrete, spec: { dims: [ 0.5, 0.3, 0.02 ], unitMass: 10 } }
-  - { id: copper-plate, name: Copper plate, kind: wip, color: plate, phase: solid-discrete, spec: { dims: [ 0.5, 0.3, 0.02 ], unitMass: 10 } }
-  - { id: cable, name: Copper cable, kind: wip, color: ingot, phase: solid-discrete, spec: { dims: [ 0.2, 0.2, 0.05 ], unitMass: 5 } }
-  - { id: circuit, name: Electronic circuit, kind: finished, color: gear, phase: solid-discrete, spec: { dims: [ 0.2, 0.15, 0.02 ], unitMass: 1 } }
+  - { id: iron-plate, name: Iron plate, kind: wip, color: plate, phase: solid-discrete, shape: slab, spec: { dims: [ 0.5, 0.3, 0.02 ], unitMass: 10 } }
+  - { id: copper-plate, name: Copper plate, kind: wip, color: plate, phase: solid-discrete, shape: slab, spec: { dims: [ 0.5, 0.3, 0.02 ], unitMass: 10 } }
+  - { id: cable, name: Copper cable, kind: wip, color: ingot, phase: solid-discrete, shape: coil, spec: { dims: [ 0.2, 0.2, 0.05 ], unitMass: 5 } }
+  - { id: circuit, name: Electronic circuit, kind: finished, color: gear, phase: solid-discrete, shape: board, spec: { dims: [ 0.2, 0.15, 0.02 ], unitMass: 1 } }
 
 factory:
   id: circuits

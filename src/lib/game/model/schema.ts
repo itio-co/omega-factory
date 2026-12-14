@@ -43,6 +43,8 @@ export const FlowKind: z.ZodType<FlowKindIn> = z.lazy(() =>
 );
 
 const qty = z.union([z.string(), z.number()]);
+/** How one item of a cargo looks on a belt in the 3D board (one low-poly model per shape). */
+export const ITEM_SHAPES = ['chunk', 'slab', 'coil', 'board', 'crate'] as const;
 export const Cargo = z
   .object({
     id,
@@ -51,6 +53,9 @@ export const Cargo = z
     color: z.string().optional(),
     /** Matter only (required there): how it is counted and which containers can hold it. */
     phase: z.enum(PHASES).optional(),
+    /** Item model on a belt: chunk (ore), slab (plate), coil (cable), board (circuit), crate. Default: chunk for
+     * solid-bulk, else crate. */
+    shape: z.enum(ITEM_SHAPES).optional(),
     /** Counting unit for flow rates of this cargo, e.g. pcs, t, m3, MW, USD. */
     unit: z.string().optional(),
     spec: z
@@ -251,20 +256,21 @@ export const SitePathDef = z
     uid: z.string().optional(),
   })
   .strict();
+export const MODEL_KINDS = [
+  'import',
+  'export',
+  'storage',
+  'buffer',
+  'smelter',
+  'press',
+  'assembler',
+  'power',
+] as const;
 export const Component = z
   .object({
     id,
     type: z.enum(['machine', 'storage', 'port', 'utility']),
-    model: z.enum([
-      'import',
-      'export',
-      'storage',
-      'buffer',
-      'smelter',
-      'press',
-      'assembler',
-      'power',
-    ]),
+    model: z.enum(MODEL_KINDS),
     name: z.string(),
     gate: z.enum(['inlet', 'outlet']).optional(),
     section: id.optional(),
@@ -356,6 +362,23 @@ export const Component = z
     note: z.string().default(''),
   })
   .strict();
+/** A dock on a machine where a belt starts (out) or ends (in). */
+export const PortDef = z
+  .object({
+    id,
+    dir: z.enum(['in', 'out']),
+    /** The side of the footprint at rot 0 (turns with the machine). Omitted on wall ports: the gate cell. */
+    side: z.enum(['north', 'east', 'south', 'west']).optional(),
+    /** Where on the side, 0..1 clockwise around the footprint (north side west to east). */
+    at: z.number().min(0).max(1).default(0.5),
+    /** The cargo or flow kind the port takes (omitted: any). */
+    kind: id.optional(),
+    /** How many belts may share the port. */
+    belts: z.number().int().positive().default(1),
+  })
+  .strict();
+/** The ports of every machine of a model kind. */
+export const MachineModel = z.object({ id: z.enum(MODEL_KINDS), ports: z.array(PortDef) }).strict();
 export const BoardFlow = z
   .object({
     from: z.string(),
@@ -363,6 +386,12 @@ export const BoardFlow = z
     cargo: id,
     rate: z.number().nonnegative().optional(),
     path: z.array(pair).optional(),
+    /** The output port of `from` the belt starts at (default: the free compatible one nearest the path start). */
+    fromPort: id.optional(),
+    /** The input port of `to` the belt ends at (default: the free compatible one nearest the path end). */
+    toPort: id.optional(),
+    /** Fixed waypoints the belt passes in order, routed orthogonally between them. */
+    anchors: z.array(pair).optional(),
     /** Optional override of the derived Inner/Outer origin and destination (normally derived per System). */
     origin: z.enum(['inner', 'outer']).optional(),
     destination: z.enum(['inner', 'outer']).optional(),
@@ -674,6 +703,8 @@ export const Doc = z
   .object({
     omega: z.literal(1),
     flowKinds: z.array(FlowKind).optional(),
+    /** Ports per machine model kind (where belts attach). */
+    models: z.array(MachineModel).optional(),
     cargo: z.array(Cargo).optional(),
     externals: z.array(External).optional(),
     systems: z.array(System).optional(),
@@ -710,6 +741,8 @@ export const Doc = z
   })
   .strict();
 export type DocT = z.infer<typeof Doc>;
+export type PortT = z.infer<typeof PortDef>;
+export type MachineModelT = z.infer<typeof MachineModel>;
 export type FactoryT = z.infer<typeof Factory>;
 export type WorldT = z.infer<typeof World>;
 export type SystemT = z.infer<typeof System>;

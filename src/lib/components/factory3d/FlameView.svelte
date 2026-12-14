@@ -7,7 +7,9 @@
   // Flame Profiling: bars are the nested System hierarchy, width is the chosen metric. Click a bar to zoom, click
   // the top bar to zoom out. The metrics are YAML content; the Scope and the active Scenario's overrides apply.
   let zoom = $state('world'),
-    chart = $state(false);
+    chart = $state(false),
+    // Folded to its header (phones: the bars would cover the board).
+    folded = $state(false);
   const metric = $derived(ACTIVE.metrics.find((m) => m.id === s.metric) ?? ACTIVE.metrics[0]);
   const sc = $derived(s.all.find((x) => x.id === s.scenarioId));
   // The Scenario's changes and the player's own (added machines) both count.
@@ -29,9 +31,16 @@
   const fmt = (v: number) => (v >= 100 ? v.toFixed(0) : v.toFixed(2));
 </script>
 
-<section class="flame" data-testid="flame" aria-label="Flame Profiling">
+<section class="flame" class:folded data-testid="flame" aria-label="Flame Profiling">
   <header>
-    <b>Flame</b>
+    <button
+      class="fold"
+      data-testid="flame-fold"
+      aria-expanded={!folded}
+      aria-label={folded ? 'Show the Flame bars' : 'Fold the Flame to its header'}
+      onclick={() => (folded = !folded)}
+      ><span aria-hidden="true">{folded ? '▸' : '▾'}</span> <b>Flame</b></button
+    >
     <label
       >Metric
       <select aria-label="Metric" bind:value={s.metric}>
@@ -44,7 +53,7 @@
     {#if sc?.overrides?.length}<span class="whatif">What-if: {sc.name ?? sc.id}</span>{/if}
     {#if root}<span class="tot">{root.name}: {fmt(root.value)} {metric?.unit ?? ''}</span>{/if}
   </header>
-  {#if rects.length > 1}
+  {#if folded}{:else if rects.length > 1}
     <div class="bars" style:height="{rows * 26}px">
       {#each rects as r (r.id)}
         <button
@@ -70,11 +79,38 @@
     max-height: min(26vh, 240px);
     overflow: auto;
     padding: 8px 10px 10px;
-    border-radius: 14px;
-    background: #fbfaf5;
-    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
+    border: 1px solid var(--line);
+    border-radius: var(--r-card);
+    background: var(--card);
+    box-shadow: var(--shadow);
     font-size: 12px;
-    color: #1d2330;
+    color: var(--ink);
+  }
+  .fold {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 28px;
+    padding: 0 6px 0 2px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--ink);
+    font: inherit;
+    cursor: pointer;
+  }
+  .fold:hover {
+    background: var(--line-2);
+  }
+  .folded header {
+    margin-bottom: 0;
+  }
+  /* Phones: a shorter panel, so the board keeps most of the screen. */
+  @media (max-width: 640px) {
+    .flame {
+      max-height: min(17vh, 150px);
+      padding: 6px 8px 8px;
+    }
   }
   header {
     display: flex;
@@ -82,14 +118,26 @@
     gap: 6px 10px;
     align-items: center;
     margin-bottom: 6px;
+    color: var(--ink-2);
+  }
+  header select {
+    height: 24px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--line-2);
+    color: var(--ink);
+    font: inherit;
   }
   .tot {
     margin-left: auto;
+    color: var(--muted);
   }
   .whatif {
-    background: #ffd36b;
-    border-radius: 999px;
-    padding: 1px 8px;
+    background: var(--warn-soft);
+    color: var(--warn);
+    font-weight: 600;
+    border-radius: 5px;
+    padding: 1px 7px;
   }
   .bars {
     position: relative;
@@ -97,9 +145,9 @@
   .bar {
     position: absolute;
     height: 24px;
-    border: 1px solid rgba(255, 255, 255, 0.8);
-    border-radius: 4px;
-    background: #f5a35c;
+    border: 1px solid var(--card);
+    border-radius: 5px;
+    background: #8aa3ff;
     overflow: hidden;
     white-space: nowrap;
     text-align: left;
@@ -108,31 +156,33 @@
     color: inherit;
     font: inherit;
   }
+  /* One blue ramp, light (world) to deep (task). */
   .l-world {
-    background: #f2c14e;
+    background: #dbe3ff;
   }
   .l-place {
-    background: #f5a35c;
+    background: #c3d0ff;
   }
   .l-building {
-    background: #ee8860;
+    background: #a7baff;
   }
   .l-line {
-    background: #e56f74;
+    background: #8aa3ff;
   }
   .l-station {
-    background: #c8688f;
+    background: #5b7bff;
     color: #fff;
   }
   .l-task {
-    background: #9a6aa8;
+    background: #2f55e6;
     color: #fff;
   }
   .l-outer {
-    background: #b8bcc6;
+    background: var(--line);
+    color: var(--muted);
   }
   .empty {
     margin: 4px 0;
-    opacity: 0.7;
+    color: var(--muted);
   }
 </style>

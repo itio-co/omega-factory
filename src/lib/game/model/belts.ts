@@ -4,14 +4,23 @@
  * the flow model reads the belts, so a station with no input belt for an item gets none of it.
  */
 import type { Model } from './load';
-import { isGate, type Belt, type Layout, type Machine } from './layoutRules';
+import { isGate, portOf, portPoint, type Belt, type Layout, type Machine } from './layoutRules';
 import { applyOverrides, type ScenarioT } from './scope';
-import { routeBelt, type Cell, type Edits } from './placement';
+import { routeBelt, routePorts, type Cell, type Edits } from './placement';
+import { attach, compatible, isAOf, pickPort, portUse } from './ports';
 import { steadyState, type LineResult } from './line';
 
 export const beltKey = (from: string, to: string) => from + '>' + to;
-/** A belt the player drew. */
-export type PlayerBelt = { from: string; to: string; res: string };
+/** A belt the player drew: output port, anchors in order, input port. */
+export type PlayerBelt = NonNullable<Edits['belts']>[number];
+/** Where a drawn belt attaches: wanted ports (kept when free), points to snap near, the anchors. */
+export type BeltWant = {
+  fromPort?: string;
+  toPort?: string;
+  nearFrom?: Cell;
+  nearTo?: Cell;
+  anchors?: Cell[];
+};
 /** A belt waiting for Accept or Reject: new, or an existing one dragged to other ends. */
 export type BeltPending = { from: string | null; to: string | null; replace?: string };
 
@@ -33,16 +42,23 @@ export function beltItem(L: Layout, model: Model, from: string, to: string): str
   return null;
 }
 
-/** Why a belt cannot go from a to b (null = it can), and its routed points. */
+/** Why a belt cannot go from a to b (null = it can), its ports and its routed points. */
 export function checkBelt(
   L: Layout,
   model: Model,
   from: string | null,
   to: string | null,
   replace?: string,
-): { why: string | null; pts: Cell[] | null; res: string | null } {
+  want: BeltWant = {},
+): {
+  why: string | null;
+  pts: Cell[] | null;
+  res: string | null;
+  fromPort?: string;
+  toPort?: string;
+} {
   if (!from) return { why: 'Start on a station output', pts: null, res: null };
-  if (!to) return { why: 'End on a station input', pts: null, res: from ? null : null };
+  if (!to) return { why: 'End on a station input', pts: null, res: null };
   if (from === to) return { why: 'A belt needs two stations', pts: null, res: null };
   const a = L.machines.find((m) => m.id === from);
   const b = L.machines.find((m) => m.id === to);
@@ -59,22 +75,76 @@ export function checkBelt(
       pts: null,
       res,
     };
-  const pts = routeBelt(L, a, b);
-  if (!pts) return { why: 'No belt path: blocked by stations or off the floor', pts: null, res };
-  return { why: null, pts, res };
+  if (!a.ports || !b.ports) {
+    const pts = routeBelt(L, a, b);
+    if (!pts) return { why: 'No belt path: blocked by stations or off the floor', pts: null, res };
+    return { why: null, pts, res };
+  }
+  // The belt being redrawn frees its own ports.
+  const others = L.routes.filter((r) => beltKey(r.from, r.to) !== replace);
+  const isA = isAOf(model);
+  const keep = (m: Machine, id: string | undefined, dir: 'in' | 'out') => {
+    const p = portOf(m, id);
+    return p && p.dir === dir && compatible(p, res, isA) && portUse(others, m.id, p.id) < p.belts
+      ? p
+      : null;
+  };
+  const pa =
+    keep(a, want.fromPort, 'out') ??
+    pickPort(others, a, 'out', res, want.nearFrom ?? want.nearTo ?? null, isA);
+  if (!pa) return { why: 'No free output on ' + a.name, pts: null, res };
+  const pb =
+    keep(b, want.toPort, 'in') ??
+    pickPort(others, b, 'in', res, want.nearTo ?? portPoint(a, pa), isA);
+  if (!pb) return { why: 'No free input on ' + b.name + ' for ' + res, pts: null, res };
+  const pts = routePorts(L, {
+    from,
+    to,
+    res,
+    pts: [],
+    fromPort: pa.id,
+    toPort: pb.id,
+    anchors: want.anchors ?? [],
+  });
+  if (!pts)
+    return {
+      why: 'No belt path: blocked by stations or off the floor',
+      pts: null,
+      res,
+      fromPort: pa.id,
+      toPort: pb.id,
+    };
+  return { why: null, pts, res, fromPort: pa.id, toPort: pb.id };
 }
 
-/** The layout with the player's belt edits: removed belts gone, drawn belts routed around the footprints. */
+/**
+ * The layout with the player's belt edits: removed belts gone, drawn belts attached to their ports (a save
+ * from before ports gets the nearest free compatible ones) and routed through their anchors.
+ */
 export function applyBeltEdits(L: Layout, model: Model, e: Partial<Edits>): Layout {
   const cut = new Set(e.cut ?? []);
+  const isA = isAOf(model);
   let routes: Belt[] = L.routes.filter((r) => !cut.has(beltKey(r.from, r.to)));
   for (const pb of e.belts ?? []) {
     const a = L.machines.find((m) => m.id === pb.from);
     const b = L.machines.find((m) => m.id === pb.to);
     if (!a || !b) continue;
     if (routes.some((r) => r.from === pb.from && r.to === pb.to)) continue;
-    const pts = routeBelt({ ...L, routes }, a, b) ?? [edgePoint(a), edgePoint(b)];
-    routes = [...routes, { from: pb.from, to: pb.to, res: pb.res, pts }];
+    const base: Belt = {
+      from: pb.from,
+      to: pb.to,
+      res: pb.res,
+      pts: [edgePoint(a), edgePoint(b)],
+      ...(pb.fromPort ? { fromPort: pb.fromPort } : {}),
+      ...(pb.toPort ? { toPort: pb.toPort } : {}),
+      anchors: (pb.anchors ?? []).map((p) => [p[0], p[1]] as Cell),
+    };
+    const L1 = { ...L, routes };
+    const nb =
+      a.ports && b.ports
+        ? attach(L1, routes, { ...base, pts: [] }, isA)
+        : { ...base, pts: routeBelt(L1, a, b) ?? base.pts };
+    routes = [...routes, nb.pts.length >= 2 ? nb : { ...nb, pts: base.pts }];
   }
   return { ...L, routes };
 }

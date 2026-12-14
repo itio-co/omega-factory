@@ -21,30 +21,50 @@ async function start(page: Page, id: string, size = { width: 473, height: 1024 }
 }
 
 type Box = { x: number; y: number; width: number; height: number };
-async function box(page: Page, sel: string): Promise<Box | null> {
-  const l = page.locator(sel).first();
-  // Retry: a panel can be mid-transition right after an interaction.
-  for (let i = 0; i < 10; i++) {
-    if ((await l.count()) && (await l.isVisible())) {
-      const b = await l.boundingBox({ timeout: 3000 }).catch(() => null);
-      if (b) return b;
-    }
-    await page.waitForTimeout(500);
-  }
-  return null;
-}
+// Every selector's first element in one read: its box, or null when it is missing or not rendered (no size,
+// display: none, visibility: hidden), the same rule as Playwright's isVisible.
+const boxes = (page: Page, sels: string[]) =>
+  page.evaluate(
+    (ss) =>
+      ss.map((s) => {
+        const e = document.querySelector(s);
+        if (!e) return null;
+        const r = e.getBoundingClientRect();
+        if (!r.width || !r.height || getComputedStyle(e).visibility === 'hidden') return null;
+        return { x: r.x, y: r.y, width: r.width, height: r.height };
+      }),
+    sels,
+  ) as Promise<(Box | null)[]>;
 const hit = (a: Box, b: Box) =>
   a.x < b.x + b.width - 0.5 &&
   b.x < a.x + a.width - 0.5 &&
   a.y < b.y + b.height - 0.5 &&
   b.y < a.y + a.height - 0.5;
 async function expectApart(page: Page, sels: string[], must: string[]) {
+  // The required elements are on screen (a bounded wait, the expect timeout, with a clear message).
+  for (const s of must)
+    await expect(page.locator(s).first(), s + ' must be on screen').toBeVisible();
+  // Then the layout has settled: a panel can be mid-transition right after an interaction, so two reads in a
+  // row must agree before the boxes are compared.
+  let last = '';
+  await expect
+    .poll(
+      async () => {
+        const cur = JSON.stringify(await boxes(page, sels));
+        const same = cur === last;
+        last = cur;
+        return same;
+      },
+      { message: 'the layout settles' },
+    )
+    .toBe(true);
+  const bs = JSON.parse(last) as (Box | null)[];
   const found: [string, Box][] = [];
-  for (const s of sels) {
-    const b = await box(page, s);
+  sels.forEach((s, k) => {
+    const b = bs[k];
     if (b) found.push([s, b]);
     else expect(must, s + ' must be on screen').not.toContain(s);
-  }
+  });
   for (let i = 0; i < found.length; i++)
     for (let j = i + 1; j < found.length; j++)
       expect(hit(found[i][1], found[j][1]), found[i][0] + ' overlaps ' + found[j][0]).toBe(false);
@@ -91,6 +111,8 @@ for (const vp of VIEWPORTS)
       expect(bg).not.toMatch(/rgba\(.*,\s*0?\.\d+\)/);
       await expectApart(page, [...CHROME, '.tree.open'], [...CHROME, '.tree.open']);
       await page.locator('.tree.open').getByRole('button', { name: 'Close' }).click();
+      // The drawer slides out; tap the scene only once it no longer covers it.
+      await expect(page.locator('.tree')).not.toBeInViewport();
       // A station sheet also replaces the Flame and stays clear of the chrome.
       const at = await page.evaluate(() => (window as any).__f3d.station('cable'));
       await page.mouse.click(at.x, at.y);

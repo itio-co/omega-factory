@@ -70,10 +70,11 @@
     max-height: calc(100dvh - var(--bottom-h, 0px) - 90px);
     overflow: auto;
     padding: 12px 14px;
-    border-radius: 16px;
-    background: #fff;
-    box-shadow: 0 10px 30px rgba(40, 50, 40, 0.22);
-    color: #1d2330;
+    border: 1px solid var(--line);
+    border-radius: var(--r-card);
+    background: var(--card);
+    box-shadow: var(--shadow);
+    color: var(--ink);
     font-size: 13px;
   }
   header {
@@ -82,9 +83,16 @@
     align-items: center;
   }
   header button {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
     border: 0;
-    background: transparent;
-    font-size: 22px;
+    border-radius: 6px;
+    background: var(--track);
+    color: var(--ink-2);
+    font-size: 18px;
+    line-height: 1;
     cursor: pointer;
   }
   .quest {
@@ -92,23 +100,33 @@
     gap: 3px;
     margin-top: 8px;
     padding: 8px 10px;
+    border: 1px solid var(--line);
     border-radius: 10px;
-    background: #fff;
+    background: var(--line-2);
   }
   .quest small,
   .obj {
-    opacity: 0.75;
+    color: var(--muted);
     font-size: 12px;
   }
   .undo {
     margin-top: 10px;
     height: 32px;
     border: 0;
-    border-radius: 999px;
+    border-radius: var(--r-ctl);
     padding: 0 12px;
-    background: #ffe2a8;
+    background: var(--accent-soft);
+    color: var(--accent);
     font: inherit;
+    font-weight: 600;
     cursor: pointer;
+  }
+  /* Wide screens: the right panel slot, above the station table. */
+  @media (min-width: 1100px) {
+    .quests {
+      right: 10px;
+      max-height: calc(100dvh - 64px - 280px);
+    }
   }
   @media (max-width: 759px) {
     .quests {

@@ -9,6 +9,8 @@
   import { untrack } from 'svelte';
   import { parseNav, type Nav, type ViewMode } from './nav';
   import PlaceView from './PlaceView.svelte';
+  import Journey from './Journey.svelte';
+  import StationTable from './StationTable.svelte';
   import { view } from './view.svelte';
   let {
     onclose,
@@ -35,6 +37,10 @@
   } = $props();
   let bottomEl: HTMLDivElement | undefined = $state();
   let topEl: HTMLDivElement | undefined = $state();
+  // The board reads the sim speed from the shared view (belt items move faster with it).
+  $effect(() => {
+    view.speed = speed ?? 1;
+  });
   // The bottom stack (Flame, dock, time bar) is one column, so nothing overlaps. Sheets and panels sit above it.
   $effect(() => {
     if (!bottomEl || !root) return;
@@ -66,10 +72,16 @@
   onMount(() => {
     let current: { dispose(): void } | null = null;
     let gen = 0;
+    let coreMod: typeof import('./scene/core') | null = null;
     const show = async (nav: Nav) => {
+      // A game Scenario stays on its one Floor Plan: no Place View, no World map. A navigation that is
+      // ignored must not take a generation, or it would cancel a rebuild already under way.
+      if (coreMod?.navLocked() && nav.mode !== 'floor') return;
       const my = ++gen;
-      const core = await import('./scene/core');
-      // A game Scenario stays on its one Floor Plan: no Place View, no World map.
+      const core = (coreMod = await import('./scene/core'));
+      // A newer show() started while this one awaited: it owns the stage now (a late older call would remove
+      // the newer #stage and leave the board drawing into a detached div: a blank scene on phones).
+      if (my !== gen) return;
       if (core.navLocked() && nav.mode !== 'floor') return;
       current?.dispose();
       current = null;
@@ -153,10 +165,14 @@
         onworld={() => go('./world.html?focus=site:' + placeSite + '&level=6')}
       />{/if}
     <div class="topstack" data-testid="topstack" bind:this={topEl}>
-      <FlowChips />{@render top?.()}<ScopeBar />
+      {@render top?.()}<FlowChips />
     </div>
     <div class="bottomstack" data-testid="bottomstack" bind:this={bottomEl}>
-      {#if scopeState.flame}<FlameView />{/if}{@render bottom?.()}<TimeBar extra={time} {speed} />
+      <ScopeBar />{#if scopeState.flame}<FlameView />{/if}{#if scopeState.tab === 'journey'}<Journey
+        />{/if}{#if scopeState.tab === 'table'}<StationTable />{/if}{@render bottom?.()}<TimeBar
+        extra={time}
+        {speed}
+      />
     </div>
     {@render children?.()}
   </div>
@@ -197,9 +213,20 @@
   .bottomstack > :global(*) {
     pointer-events: auto;
   }
-  @media (max-width: 759px) {
+  @media (max-width: 1099px) {
     .topstack {
       right: 10px;
+    }
+  }
+  /* Wide screens: the Place panel and map keys take the right edge, the station table the bottom-right corner. */
+  @media (min-width: 1100px) {
+    .topstack {
+      right: 372px;
+    }
+    .bottomstack {
+      right: 430px;
+      align-items: flex-start;
+      padding-left: 10px;
     }
   }
 </style>

@@ -23,7 +23,7 @@ import {
   type Edits,
   type Pending,
 } from '../../game/model/placement';
-import { beltKey, checkBelt, connectedLine } from '../../game/model/belts';
+import { beltKey, checkBelt, connectedLine, type BeltWant } from '../../game/model/belts';
 
 const KEY = 'omega.scenarios';
 type FlowRoot = keyof typeof shared.flow;
@@ -79,6 +79,8 @@ class ScopeState {
   /** The last started Scenario id (kept in local storage and only preselected on the Scenario page). */
   last = $state('');
   flame = $state(false);
+  /** The bottom strip's other tabs (UI only): the Journey stepper or the station table. */
+  tab = $state<'' | 'journey' | 'table'>('');
   metric = $state(ACTIVE.metrics.find((m) => m.default)?.id ?? ACTIVE.metrics[0]?.id ?? '');
   mine = $state<ScenarioT[]>(load());
   /** Bumped when a Scenario loads another pack, so the views rebuild from the new model. */
@@ -99,15 +101,20 @@ class ScopeState {
     for (const r of roots) flow[r] = !scope.kinds?.length || scope.kinds.includes(r);
     setShared({ system: scope.system ?? shared.system, flow });
   }
+  /** Bumped by every select(): a slower, older select() (a pack fetch, a lazy import) must not apply after a newer one. */
+  private selGen = 0;
   async select(id: string) {
+    const my = ++this.selGen;
     const want = this.all.find((s) => s.id === id);
-    await this.usePack(want?.pack ?? '');
+    await this.usePack(want?.pack ?? '', my);
+    if (my !== this.selGen) return;
     this.scenarioId = id;
     this.edits = loadEdits(id);
     this.selected = '';
     this.ignoreOverrides = false;
     setNavLock(want?.kind === 'game');
     await this.applyLayout();
+    if (my !== this.selGen) return;
     this.modelRev++;
     const sc = this.all.find((s) => s.id === id);
     if (!sc) return this.set({ ...EMPTY_SCOPE });
@@ -187,9 +194,14 @@ class ScopeState {
     return connectedLine(ACTIVE, this.effective, this.layoutNow(), this.beltsEdited);
   }
   /** Accept a belt ghost: draw from > to, and drop the belt it replaces (a re-drag). */
-  async addBelt(from: string, to: string, replace?: string): Promise<string | null> {
+  async addBelt(
+    from: string,
+    to: string,
+    replace?: string,
+    want: BeltWant = {},
+  ): Promise<string | null> {
     const L = this.layoutNow();
-    const c = checkBelt(L, ACTIVE, from, to, replace);
+    const c = checkBelt(L, ACTIVE, from, to, replace, want);
     if (c.why) return c.why;
     const e = normEdits(this.edits);
     const k = beltKey(from, to);
@@ -199,9 +211,29 @@ class ScopeState {
       belts = belts.filter((b) => beltKey(b.from, b.to) !== replace);
       if (!cut.includes(replace)) cut = [...cut, replace];
     }
-    // A model belt that was removed and is drawn again simply comes back.
-    const model = ACTIVE.layout.routes.some((r) => beltKey(r.from, r.to) === k);
-    if (!model) belts = [...belts, { from, to, res: c.res! }];
+    const anchors = (want.anchors ?? []).map((p) => [p[0], p[1]] as [number, number]);
+    // A model belt that was removed and is drawn again on its own ports and anchors simply comes back;
+    // drawn on other ports or anchors, the model belt stays cut and the player's belt replaces it.
+    const mb = ACTIVE.layout.routes.find((r) => beltKey(r.from, r.to) === k);
+    const same =
+      mb &&
+      mb.fromPort === c.fromPort &&
+      mb.toPort === c.toPort &&
+      JSON.stringify(mb.anchors ?? []) === JSON.stringify(anchors);
+    if (!same) {
+      belts = [
+        ...belts,
+        {
+          from,
+          to,
+          res: c.res!,
+          ...(c.fromPort ? { fromPort: c.fromPort } : {}),
+          ...(c.toPort ? { toPort: c.toPort } : {}),
+          anchors,
+        },
+      ];
+      if (mb && !cut.includes(k)) cut = [...cut, k];
+    }
     this.edits = { ...e, belts, cut };
     await this.changed();
     return null;
@@ -222,7 +254,7 @@ class ScopeState {
     await this.changed();
   }
   /** Load a pack on top of the bundled model ('' = back to the bundled model). */
-  private async usePack(pack: string) {
+  private async usePack(pack: string, my = this.selGen) {
     if (pack === this.loadedPack) return;
     this.packError = '';
     try {
@@ -239,12 +271,14 @@ class ScopeState {
       }
       const r = loadModel(sources);
       if (!r.model) throw new Error(r.issues.map((i) => i.msg).join('; '));
-      setActive(r.model);
       const [lay, wd, rt] = await Promise.all([
         import('./scene/layout'),
         import('./scene/worldData'),
         import('./scene/routes'),
       ]);
+      // A newer select() is loading another pack: this one must not become the active model.
+      if (my !== this.selGen) return;
+      setActive(r.model);
       lay.setFactoryLayout(r.model.layout);
       wd.setWorld(r.model);
       rt.setWorldRoutes(r.model.world);

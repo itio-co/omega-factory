@@ -11,7 +11,24 @@ export type Quality = {
   gtao: boolean;
   reducedMotion: boolean;
   tier: 'mobile' | 'desktop';
+  /** No GPU: WebGL runs in software (SwiftShader, llvmpipe), as on CI and GPU-less machines. */
+  software?: boolean;
 };
+
+/** Software WebGL: canvas pixel budget (about 590x590). */
+const SOFT_PIXELS = 350_000;
+
+/** True when WebGL has no GPU behind it (SwiftShader, llvmpipe, other software rasterisers). */
+export function isSoftwareGl(r: THREE.WebGLRenderer): boolean {
+  try {
+    const gl = r.getContext();
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = String(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    return /swiftshader|llvmpipe|softpipe|software/i.test(name);
+  } catch {
+    return false;
+  }
+}
 
 /** DPR cap 1.5 on touch, GTAO only on desktop, reduced motion respected. */
 export function detectQuality(): Quality {
@@ -79,14 +96,18 @@ export class Palette {
 }
 
 const geos = new Map<string, THREE.BufferGeometry>();
-function cached(key: string, make: () => THREE.BufferGeometry) {
+export function cached(key: string, make: () => THREE.BufferGeometry) {
   let g = geos.get(key);
   if (!g) geos.set(key, (g = make()));
   return g;
 }
 export const G = {
+  // ponytail: rounding under ~3 cm is invisible at board zoom, so those are plain boxes (12 triangles, not ~600);
+  // software WebGL frame time tracks the triangle count. Raise the segments if close-ups ever need smoother corners.
   rbox: (w: number, h: number, d: number, r = Math.min(w, h, d) * 0.22) =>
-    cached('rb' + [w, h, d, r], () => new RoundedBoxGeometry(w, h, d, 3, r)),
+    cached('rb' + [w, h, d, r], () =>
+      r < 0.035 ? new THREE.BoxGeometry(w, h, d) : new RoundedBoxGeometry(w, h, d, 2, r),
+    ),
   cyl: (rt: number, rb: number, h: number, s = 20) =>
     cached('cy' + [rt, rb, h, s], () => new THREE.CylinderGeometry(rt, rb, h, s)),
   torus: (r: number, t: number) =>
@@ -167,6 +188,19 @@ export class Stage {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.info.autoReset = false;
+    // No GPU (software WebGL): every pixel and pass is CPU work, so skip the ambient-occlusion pass and render
+    // at 1x. A slow frame would otherwise starve the page's input and UI (seconds per tap). ?quality=full keeps all.
+    const url = new URLSearchParams(location.search);
+    if (isSoftwareGl(this.renderer) && url.get('quality') !== 'full') {
+      q.software = true;
+      q.gtao = false;
+      q.dpr = 1;
+      q.shadowMap = Math.min(q.shadowMap, 1024);
+      this.renderer.setPixelRatio(1);
+      // The shadow pass is redrawn every few frames (below), not every frame.
+      this.renderer.shadowMap.autoUpdate = false;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
     container.appendChild(this.renderer.domElement);
     this.labelLayer = document.createElement('div');
     this.labelLayer.className = 'labels';
@@ -255,7 +289,24 @@ export class Stage {
     const d = this.focusTo.clone().sub(this.controls.target);
     this.camera.position.add(d);
     this.controls.target.copy(this.focusTo);
+    // Clamp now, not at the next drawn frame: a paced (software) loop draws seconds later, and the pose must not move then.
+    this.keepInBox();
     this.invalidate();
+  }
+  /** Pan target (and camera with it) back inside the board's box; true when it moved. */
+  private keepInBox() {
+    if (!this.panBox) return false;
+    const hw = this.portrait ? this.panBox.d : this.panBox.w;
+    const hd = this.portrait ? this.panBox.w : this.panBox.d;
+    const tg = this.controls.target;
+    const nx = Math.max(-hw, Math.min(hw, tg.x)),
+      nz = Math.max(-hd, Math.min(hd, tg.z));
+    if (nx === tg.x && nz === tg.z) return false;
+    this.camera.position.x += nx - tg.x;
+    this.camera.position.z += nz - tg.z;
+    tg.x = nx;
+    tg.z = nz;
+    return true;
   }
   /** Board extent in world units (width along x, depth along z) for camera fitting. */
   setExtent(w: number, d: number) {
@@ -308,6 +359,12 @@ export class Stage {
     const w = this.container.clientWidth,
       h = this.container.clientHeight;
     if (!w || !h) return;
+    // Software WebGL: every presented frame is read back into the software compositor, which blocks the page in
+    // proportion to the canvas pixels. Keep the canvas near SOFT_PIXELS (phones stay at 1x, big windows go softer).
+    if (this.quality.software) {
+      this.quality.dpr = Math.min(1, Math.sqrt(SOFT_PIXELS / (w * h)));
+      this.renderer.setPixelRatio(this.quality.dpr);
+    }
     this.renderer.setSize(w, h, false);
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -331,6 +388,8 @@ export class Stage {
         import('three/examples/jsm/postprocessing/GTAOPass.js'),
         import('three/examples/jsm/postprocessing/OutputPass.js'),
       ]);
+      // The board may have been replaced while the passes loaded.
+      if (this.disposed) return;
       const w = this.container.clientWidth,
         h = this.container.clientHeight;
       const composer = new EffectComposer(this.renderer);
@@ -351,15 +410,17 @@ export class Stage {
   private bindPicking() {
     const el = this.renderer.domElement;
     const ray = new THREE.Raycaster();
-    let down: { x: number; y: number; t: number } | null = null;
+    let down: { x: number; y: number; t: number; f: number } | null = null;
     el.addEventListener('pointerdown', (e) => {
-      down = { x: e.clientX, y: e.clientY, t: performance.now() };
+      down = { x: e.clientX, y: e.clientY, t: e.timeStamp, f: this.renders };
       this.lastInput = performance.now();
     });
     el.addEventListener('pointerup', (e) => {
       if (!down) return;
       const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
-      const quick = performance.now() - down.t < 600;
+      // A tap is short in time, or spans at most two frames: on a loaded device (CI, a slow phone) one
+      // software-rendered frame can take longer than the whole tap, and the press must not become a hold.
+      const quick = e.timeStamp - down.t < 600 || this.renders - down.f <= 2;
       down = null;
       if (moved > 8 || !quick) return;
       const rect = el.getBoundingClientRect();
@@ -389,39 +450,63 @@ export class Stage {
     this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
   }
+  /** Frame pacing: after a slow frame the loop rests as long as that frame took (see the end of frame()). */
+  private restUntil = 0;
+  /** Main-thread milliseconds of the last drawn frame (animators, render, labels). */
+  frameMs = 0;
+  /** Software WebGL: when the last frame finished rendering, and the frame spacing (ms) its presentation sets. */
+  private renderEnd = 0;
+  softInterval = 100;
   private frame = (now: number) => {
     if (this.disposed) return;
     requestAnimationFrame(this.frame);
-    const dt = Math.min(0.05, (now - this.last) / 1000);
+    // A slow device (software WebGL, an old phone) draws at most half the time: taps, scrolling and the panels
+    // get the other half instead of waiting seconds behind back-to-back frames. A fast device never rests.
+    const start = performance.now();
+    if (start < this.restUntil) return;
+    // Software WebGL: at most 10 frames a second, the rest of the CPU is the page's.
+    if (this.quality.software) {
+      // How long presenting the last frame held the main thread: from the end of its render to this callback.
+      if (this.renderEnd) {
+        const held = start - this.renderEnd;
+        this.renderEnd = 0;
+        this.softInterval = Math.min(2000, Math.max(100, 0.7 * this.softInterval + 0.3 * 2 * held));
+      }
+      // Draw again only after twice that: the page keeps at least half of its main thread.
+      if (now - this.last < this.softInterval) return;
+    }
+    // dt is capped against jumps; software frames are paced (a few a second), so their cap is the pacing's.
+    const dt = Math.min(this.quality.software ? 0.5 : 0.05, (now - this.last) / 1000);
     this.last = now;
     if (document.hidden) return;
     let need = this.dirty;
     this.dirty = false;
     if (this.controls.enabled && this.controls.update(dt)) need = true;
-    if (this.panBox) {
-      const hw = this.portrait ? this.panBox.d : this.panBox.w;
-      const hd = this.portrait ? this.panBox.w : this.panBox.d;
-      const tg = this.controls.target;
-      const nx = Math.max(-hw, Math.min(hw, tg.x)),
-        nz = Math.max(-hd, Math.min(hd, tg.z));
-      if (nx !== tg.x || nz !== tg.z) {
-        this.camera.position.x += nx - tg.x;
-        this.camera.position.z += nz - tg.z;
-        tg.x = nx;
-        tg.z = nz;
-        need = true;
-      }
-    }
+    if (this.keepInBox()) need = true;
     const t = now / 1000;
     for (const a of this.animators) if (a(dt, t)) need = true;
     if (!need) return;
     this.renderer.info.reset();
+    if (this.quality.software && this.renders % 8 === 0) this.renderer.shadowMap.needsUpdate = true;
+    const t0 = performance.now();
     if (this.composer) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
+    // A device that cannot afford the ambient-occlusion pass (three slow frames in a row) drops it.
+    if (this.composer) {
+      this.slowFrames = performance.now() - t0 > 120 ? this.slowFrames + 1 : 0;
+      if (this.slowFrames >= 3) {
+        this.composer = null;
+        this.invalidate();
+      }
+    }
     this.renders++;
     this.placeLabels();
+    this.frameMs = performance.now() - start;
+    if (this.quality.software) this.renderEnd = performance.now();
+    this.restUntil = this.frameMs > 40 ? performance.now() + this.frameMs : 0;
   };
 
+  private slowFrames = 0;
   private v = new THREE.Vector3();
   private placeLabels() {
     const w = this.container.clientWidth,
@@ -431,28 +516,45 @@ export class Stage {
       l.obj.getWorldPosition(this.v);
       this.v.y += l.lift * l.obj.scale.y;
       this.v.project(this.camera);
-      const visible = this.v.z < 1 && l.obj.visible && l.obj.scale.y > 0.6;
       const x = (this.v.x * 0.5 + 0.5) * w,
         y = (-this.v.y * 0.5 + 0.5) * h;
-      l.el.style.opacity = visible ? '1' : '0';
-      l.el.style.transform =
-        'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) translate(-50%, -100%)';
-      l.el.style.pointerEvents = '';
+      // A label whose point is off the stage is hidden, not clipped at the edge.
+      const visible =
+        this.v.z < 1 &&
+        l.obj.visible &&
+        l.obj.scale.y > 0.6 &&
+        x >= 0 &&
+        x <= w &&
+        y >= 0 &&
+        y <= h;
       if (visible) shown.push({ l, x, y, z: this.v.z });
-    }
-    // Declutter: stations first, then nearer ones; a label that would cover one already placed stays hidden
-    // (it still shows when its station is tapped), so two labels never overlap.
-    shown.sort((a, b) => a.l.prio - b.l.prio || a.z - b.z);
-    const placed: [number, number, number, number][] = [];
-    for (const { l, x, y } of shown) {
-      const lw = l.el.offsetWidth || 90,
-        lh = l.el.offsetHeight || 22;
-      const r: [number, number, number, number] = [x - lw / 2, y - lh, x + lw / 2, y];
-      if (placed.some((p) => r[0] < p[2] && p[0] < r[2] && r[1] < p[3] && p[1] < r[3])) {
+      else {
         l.el.style.opacity = '0';
         l.el.style.pointerEvents = 'none';
-      } else placed.push(r);
+      }
     }
+    // Declutter: stations first, then nearer ones; a label that would cover one already placed stays hidden
+    // (it still shows when its station is tapped), so two labels never overlap. A label near a side edge is
+    // slid inside the stage (phones: no "ut" or "Circ…" cut at the edge).
+    shown.sort((a, b) => a.l.prio - b.l.prio || a.z - b.z);
+    const placed: [number, number, number, number][] = [];
+    const M = 4;
+    // Read every size first, then write each label once: a style write between reads restarts the fade, and
+    // a label written visible then hidden in one frame would flicker over the one it yields to.
+    const sizes = shown.map(({ l }) => [l.el.offsetWidth || 90, l.el.offsetHeight || 22]);
+    shown.forEach(({ l, x, y: y0 }, i) => {
+      const lw = Math.min(sizes[i][0], w - 2 * M),
+        lh = sizes[i][1];
+      const cx = Math.min(Math.max(x, lw / 2 + M), w - lw / 2 - M);
+      const y = Math.max(y0, lh + M);
+      l.el.style.transform =
+        'translate(' + cx.toFixed(1) + 'px,' + y.toFixed(1) + 'px) translate(-50%, -100%)';
+      const r: [number, number, number, number] = [cx - lw / 2, y - lh, cx + lw / 2, y];
+      const hidden = placed.some((p) => r[0] < p[2] && p[0] < r[2] && r[1] < p[3] && p[1] < r[3]);
+      l.el.style.opacity = hidden ? '0' : '1';
+      l.el.style.pointerEvents = hidden ? 'none' : '';
+      if (!hidden) placed.push(r);
+    });
   }
 
   private perfReadout() {
@@ -474,6 +576,7 @@ export class Stage {
         this.renderer.getPixelRatio() +
         ' · ' +
         this.quality.tier +
+        (this.quality.software ? ' · software' : '') +
         (this.composer ? ' · GTAO' : '');
     }, 500);
   }
@@ -604,7 +707,8 @@ export class Hud {
       stage.invalidate();
     };
     (top.querySelector('[data-act=theme]') as HTMLButtonElement).onclick = () => {
-      stage.setTheme(stage.theme.id === 'diorama' ? 'skylab' : 'diorama');
+      const ids = Object.keys(THEMES) as ThemeId[];
+      stage.setTheme(ids[(ids.indexOf(stage.theme.id) + 1) % ids.length]);
       this.toast(stage.theme.name);
     };
     (top.querySelector('[data-act=fit]') as HTMLButtonElement).onclick = () => stage.fit(true);

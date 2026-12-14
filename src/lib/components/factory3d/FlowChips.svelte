@@ -29,19 +29,20 @@
   }
   button {
     height: 30px;
-    padding: 0 12px;
-    border: 0;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.8);
-    color: inherit;
+    padding: 0 11px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-ctl);
+    background: var(--card);
+    box-shadow: var(--shadow);
+    color: var(--faint);
     font: inherit;
     font-size: 12px;
-    opacity: 0.6;
-    backdrop-filter: blur(8px);
+    font-weight: 500;
   }
   button.on {
-    opacity: 1;
-    background: rgba(255, 255, 255, 0.9);
+    border-color: var(--accent-soft);
+    background: var(--accent-soft);
+    color: var(--accent);
     font-weight: 600;
   }
 </style>

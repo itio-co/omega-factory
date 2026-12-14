@@ -7,6 +7,8 @@ export default defineConfig({
     baseURL: `http://127.0.0.1:${port}`,
     viewport: { width: 1440, height: 1000 },
     screenshot: 'only-on-failure',
+    // CI only: a trace of each failed test (DOM snapshots, console, network) in the uploaded test results.
+    trace: process.env.CI ? 'retain-on-failure' : 'off',
     launchOptions: {
       executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
       args: ['--enable-unsafe-swiftshader'],
