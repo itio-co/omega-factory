@@ -15,6 +15,9 @@ export type Quality = {
   software?: boolean;
 };
 
+/** Software WebGL: canvas pixel budget (about 590x590). */
+const SOFT_PIXELS = 350_000;
+
 /** True when WebGL has no GPU behind it (SwiftShader, llvmpipe, other software rasterisers). */
 export function isSoftwareGl(r: THREE.WebGLRenderer): boolean {
   try {
@@ -187,7 +190,8 @@ export class Stage {
     this.renderer.info.autoReset = false;
     // No GPU (software WebGL): every pixel and pass is CPU work, so skip the ambient-occlusion pass and render
     // at 1x. A slow frame would otherwise starve the page's input and UI (seconds per tap). ?quality=full keeps all.
-    if (isSoftwareGl(this.renderer) && pageParams().get('quality') !== 'full') {
+    const url = new URLSearchParams(location.search);
+    if (isSoftwareGl(this.renderer) && url.get('quality') !== 'full') {
       q.software = true;
       q.gtao = false;
       q.dpr = 1;
@@ -285,7 +289,24 @@ export class Stage {
     const d = this.focusTo.clone().sub(this.controls.target);
     this.camera.position.add(d);
     this.controls.target.copy(this.focusTo);
+    // Clamp now, not at the next drawn frame: a paced (software) loop draws seconds later, and the pose must not move then.
+    this.keepInBox();
     this.invalidate();
+  }
+  /** Pan target (and camera with it) back inside the board's box; true when it moved. */
+  private keepInBox() {
+    if (!this.panBox) return false;
+    const hw = this.portrait ? this.panBox.d : this.panBox.w;
+    const hd = this.portrait ? this.panBox.w : this.panBox.d;
+    const tg = this.controls.target;
+    const nx = Math.max(-hw, Math.min(hw, tg.x)),
+      nz = Math.max(-hd, Math.min(hd, tg.z));
+    if (nx === tg.x && nz === tg.z) return false;
+    this.camera.position.x += nx - tg.x;
+    this.camera.position.z += nz - tg.z;
+    tg.x = nx;
+    tg.z = nz;
+    return true;
   }
   /** Board extent in world units (width along x, depth along z) for camera fitting. */
   setExtent(w: number, d: number) {
@@ -338,6 +359,12 @@ export class Stage {
     const w = this.container.clientWidth,
       h = this.container.clientHeight;
     if (!w || !h) return;
+    // Software WebGL: every presented frame is read back into the software compositor, which blocks the page in
+    // proportion to the canvas pixels. Keep the canvas near SOFT_PIXELS (phones stay at 1x, big windows go softer).
+    if (this.quality.software) {
+      this.quality.dpr = Math.min(1, Math.sqrt(SOFT_PIXELS / (w * h)));
+      this.renderer.setPixelRatio(this.quality.dpr);
+    }
     this.renderer.setSize(w, h, false);
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -427,6 +454,9 @@ export class Stage {
   private restUntil = 0;
   /** Main-thread milliseconds of the last drawn frame (animators, render, labels). */
   frameMs = 0;
+  /** Software WebGL: when the last frame finished rendering, and the frame spacing (ms) its presentation sets. */
+  private renderEnd = 0;
+  softInterval = 100;
   private frame = (now: number) => {
     if (this.disposed) return;
     requestAnimationFrame(this.frame);
@@ -435,28 +465,24 @@ export class Stage {
     const start = performance.now();
     if (start < this.restUntil) return;
     // Software WebGL: at most 10 frames a second, the rest of the CPU is the page's.
-    if (this.quality.software && now - this.last < 100) return;
-    // dt is capped against jumps; at the software 10 fps a frame is 0.1 s, so motion keeps its real speed.
-    const dt = Math.min(this.quality.software ? 0.1 : 0.05, (now - this.last) / 1000);
+    if (this.quality.software) {
+      // How long presenting the last frame held the main thread: from the end of its render to this callback.
+      if (this.renderEnd) {
+        const held = start - this.renderEnd;
+        this.renderEnd = 0;
+        this.softInterval = Math.min(2000, Math.max(100, 0.7 * this.softInterval + 0.3 * 2 * held));
+      }
+      // Draw again only after twice that: the page keeps at least half of its main thread.
+      if (now - this.last < this.softInterval) return;
+    }
+    // dt is capped against jumps; software frames are paced (a few a second), so their cap is the pacing's.
+    const dt = Math.min(this.quality.software ? 0.5 : 0.05, (now - this.last) / 1000);
     this.last = now;
     if (document.hidden) return;
     let need = this.dirty;
     this.dirty = false;
     if (this.controls.enabled && this.controls.update(dt)) need = true;
-    if (this.panBox) {
-      const hw = this.portrait ? this.panBox.d : this.panBox.w;
-      const hd = this.portrait ? this.panBox.w : this.panBox.d;
-      const tg = this.controls.target;
-      const nx = Math.max(-hw, Math.min(hw, tg.x)),
-        nz = Math.max(-hd, Math.min(hd, tg.z));
-      if (nx !== tg.x || nz !== tg.z) {
-        this.camera.position.x += nx - tg.x;
-        this.camera.position.z += nz - tg.z;
-        tg.x = nx;
-        tg.z = nz;
-        need = true;
-      }
-    }
+    if (this.keepInBox()) need = true;
     const t = now / 1000;
     for (const a of this.animators) if (a(dt, t)) need = true;
     if (!need) return;
@@ -476,6 +502,7 @@ export class Stage {
     this.renders++;
     this.placeLabels();
     this.frameMs = performance.now() - start;
+    if (this.quality.software) this.renderEnd = performance.now();
     this.restUntil = this.frameMs > 40 ? performance.now() + this.frameMs : 0;
   };
 
